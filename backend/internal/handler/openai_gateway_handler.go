@@ -26,6 +26,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/streamttfb"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -278,6 +279,8 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if requestID, _ := parent.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
+	// JIJI: 保留流式首字节（TTFB）追踪器供异步 RecordUsage 读取
+	base = streamttfb.CopyTracker(parent, base)
 	return base
 }
 
@@ -1084,6 +1087,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			responseLatencyMs = forwardDurationMs - upstreamLatencyMs
 		}
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, responseLatencyMs)
+		if result != nil {
+			// JIJI: 同步写回首字节 TTFB，使 Ops 与智能调度评分口径与 UsageLog 一致
+			result.FirstTokenMs = streamttfb.ResolveFirstTokenMs(c.Request.Context(), result.Stream && !result.OpenAIWSMode, result.FirstTokenMs)
+		}
 		if err == nil && result != nil && result.FirstTokenMs != nil {
 			service.SetOpsLatencyMs(c, service.OpsTimeToFirstTokenMsKey, int64(*result.FirstTokenMs))
 		}
@@ -1783,6 +1790,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			responseLatencyMs = forwardDurationMs - upstreamLatencyMs
 		}
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, responseLatencyMs)
+		if result != nil {
+			// JIJI: 同步写回首字节 TTFB，使 Ops 与智能调度评分口径与 UsageLog 一致
+			result.FirstTokenMs = streamttfb.ResolveFirstTokenMs(c.Request.Context(), result.Stream && !result.OpenAIWSMode, result.FirstTokenMs)
+		}
 		if err == nil && result != nil && result.FirstTokenMs != nil {
 			service.SetOpsLatencyMs(c, service.OpsTimeToFirstTokenMsKey, int64(*result.FirstTokenMs))
 		}

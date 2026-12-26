@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/streamttfb"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/shopspring/decimal"
 )
@@ -1575,6 +1576,8 @@ func (s *GatewayService) buildRecordUsageLog(
 			"selected_response_model", strings.TrimSpace(result.UpstreamResponseModel),
 		)
 	}
+	// JIJI: 流式 SSE 请求优先采用首字节（含 : keepalive）到达耗时作为 first_token_ms（TTFB）
+	firstTokenMs := streamttfb.ResolveFirstTokenMs(ctx, result.Stream, result.FirstTokenMs)
 	usageLog := &UsageLog{
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
@@ -1604,7 +1607,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		BillingMode:              resolveBillingMode(result, cost),
 		Stream:                   result.Stream,
 		DurationMs:               &durationMs,
-		FirstTokenMs:             result.FirstTokenMs,
+		FirstTokenMs:             firstTokenMs,
 		ImageCount:               result.ImageCount,
 		ImageSize:                optionalTrimmedStringPtr(result.ImageSize),
 		ImageInputSize:           optionalTrimmedStringPtr(result.ImageInputSize),
