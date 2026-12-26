@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+      # JIJI: 排除 v*-jiji.* 二开 tag，交由 jiji-release.yml 处理
+      - '!v*-jiji.*'
   workflow_dispatch:
     inputs:
       tag:

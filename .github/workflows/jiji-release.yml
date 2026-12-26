@@ -1,0 +1,113 @@
+# JIJI 二开版本发布：构建 Docker 镜像并推送到 GHCR。
+#
+# 触发方式：推送形如 v<上游生产版本>-jiji.<序号> 的 tag，例如 v0.2.32-jiji.1。
+#   - 应用版本号：0.2.32-jiji.1（去掉前缀 v）
+#   - 镜像：ghcr.io/<owner>/sub2api:0.2.32-jiji.1（tag 推送或勾选 update_latest 时同步更新 :latest）
+#
+# 注意：上游 release.yml 已配置排除 !v*-jiji.*，但仍不要向 origin 推送不带 -jiji. 的纯 v* tag。
+name: JIJI Release
+
+on:
+  push:
+    tags:
+      - 'v*-jiji.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build, e.g. v0.2.32-jiji.1'
+        required: true
+        type: string
+      platforms:
+        description: 'Target platforms'
+        required: false
+        type: string
+        default: 'linux/amd64'
+      push:
+        description: 'Push image to GHCR (false = build only)'
+        required: false
+        type: boolean
+        default: true
+      update_latest:
+        description: 'Also tag and push :latest'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: jiji-release-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve version
+        id: meta
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          UPDATE_LATEST: ${{ inputs.update_latest }}
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+-jiji\.[0-9]+)$ ]]; then
+            echo "::error::tag '$TAG' must look like v0.2.32-jiji.1"
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          image="ghcr.io/$owner/sub2api"
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "image=$image"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "tags<<EOF"
+            echo "$image:$version"
+            if [[ "$EVENT_NAME" == "push" || "$UPDATE_LATEST" == "true" ]]; then
+              echo "$image:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.meta.outputs.tag }}
+
+      - name: Resolve checked-out commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        if: ${{ github.event_name == 'push' || inputs.push }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: ${{ inputs.platforms || 'linux/amd64' }}
+          push: ${{ github.event_name == 'push' || inputs.push }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            COMMIT=${{ steps.commit.outputs.sha }}
+            DATE=${{ steps.meta.outputs.date }}
+            GOPROXY=https://proxy.golang.org,direct
+            GOSUMDB=sum.golang.org
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
