@@ -6,24 +6,38 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// JijiUpdateDisabled 替换 SystemHandler 的更新服务：不访问 GitHub，
-// 始终报告已是最新版本，并拒绝在线更新与回滚。
-// 上报 build_type=source，前端据此不展示一键更新入口。
+type jijiUpdateChecker interface {
+	CheckUpdate(ctx context.Context, force bool) (*service.UpdateInfo, error)
+}
+
+// JijiUpdateDisabled 包装 SystemHandler 的更新服务：保留上游新版本检查与更新提醒，
+// 但固定上报 build_type=source（前端仅展示新版本提醒与 Release 链接，不展示一键更新/回滚入口），
+// 并在服务端拒绝所有在线更新与回滚操作。
 type JijiUpdateDisabled struct {
-	version string
+	updateSvc jijiUpdateChecker
 }
 
 func NewJijiUpdateDisabled(updateSvc *service.UpdateService) *JijiUpdateDisabled {
-	return &JijiUpdateDisabled{version: updateSvc.CurrentVersion()}
+	if updateSvc == nil {
+		return &JijiUpdateDisabled{}
+	}
+	return &JijiUpdateDisabled{updateSvc: updateSvc}
 }
 
-func (d *JijiUpdateDisabled) CheckUpdate(context.Context, bool) (*service.UpdateInfo, error) {
-	return &service.UpdateInfo{
-		CurrentVersion: d.version,
-		LatestVersion:  d.version,
-		HasUpdate:      false,
-		BuildType:      "source",
-	}, nil
+func (d *JijiUpdateDisabled) CheckUpdate(ctx context.Context, force bool) (*service.UpdateInfo, error) {
+	if d == nil || d.updateSvc == nil {
+		return &service.UpdateInfo{BuildType: "source"}, nil
+	}
+	info, err := d.updateSvc.CheckUpdate(ctx, force)
+	if err != nil {
+		return nil, err
+	}
+	if info == nil {
+		return &service.UpdateInfo{BuildType: "source"}, nil
+	}
+	copied := *info
+	copied.BuildType = "source"
+	return &copied, nil
 }
 
 func (d *JijiUpdateDisabled) PerformUpdate(context.Context) error {

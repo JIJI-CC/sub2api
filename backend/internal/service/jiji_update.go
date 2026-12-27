@@ -8,11 +8,3 @@ var ErrOnlineUpdateDisabled = infraerrors.Forbidden(
 	"ONLINE_UPDATE_DISABLED",
 	"online update and rollback are disabled in this build; upgrade by deploying a new image",
 )
-
-// CurrentVersion returns the running build version.
-func (s *UpdateService) CurrentVersion() string {
-	if s == nil {
-		return ""
-	}
-	return s.currentVersion
-}
