@@ -56,19 +56,29 @@ func (h *PaymentHandler) ListOrders(c *gin.Context) {
 			userID = v
 		}
 	}
+	// JIJI: 解析增量同步排序与更新时间下界参数，并对齐最大页大小防止翻页元数据错配
+	pageSize = service.NormalizeJijiPaymentOrderPageSize(pageSize)
+	sortBy, sortOrder, updatedAfter, ok := parseJijiAdminOrderQuery(c)
+	if !ok {
+		return
+	}
 	orders, total, err := h.paymentService.AdminListOrders(c.Request.Context(), userID, service.OrderListParams{
-		Page:        page,
-		PageSize:    pageSize,
-		Status:      c.Query("status"),
-		OrderType:   c.Query("order_type"),
-		PaymentType: c.Query("payment_type"),
-		Keyword:     c.Query("keyword"),
+		Page:         page,
+		PageSize:     pageSize,
+		Status:       c.Query("status"),
+		OrderType:    c.Query("order_type"),
+		PaymentType:  c.Query("payment_type"),
+		Keyword:      c.Query("keyword"),
+		SortBy:       sortBy,
+		SortOrder:    sortOrder,
+		UpdatedAfter: updatedAfter,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Paginated(c, sanitizeAdminPaymentOrdersForResponse(orders), int64(total), page, pageSize)
+	// JIJI: 回显生效的排序与过滤条件，供调用方探测增量能力
+	respondJijiAdminOrderList(c, orders, total, page, pageSize, sortBy, sortOrder, updatedAfter)
 }
 
 // GetOrderDetail returns detailed information about a single order.

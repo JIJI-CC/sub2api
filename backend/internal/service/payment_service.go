@@ -118,6 +118,10 @@ type OrderListParams struct {
 	OrderType   string
 	PaymentType string
 	Keyword     string
+	// JIJI: 支付订单列表增量同步参数（排序与更新时间下界过滤）
+	SortBy       string
+	SortOrder    string
+	UpdatedAfter *time.Time
 }
 
 type RefundPlan struct {
