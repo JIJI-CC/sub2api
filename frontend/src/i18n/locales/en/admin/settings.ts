@@ -269,7 +269,8 @@ export default {
         provider: 'Provider',
         providerTurnstile: 'Cloudflare Turnstile',
         providerTencent: 'Tencent Captcha',
-        providerAliyun: 'Aliyun Captcha 2.0'
+        providerAliyun: 'Aliyun Captcha 2.0',
+        providerCap: 'Cap'
       },
       tencentCaptcha: {
         title: 'Tencent Captcha',
@@ -312,6 +313,17 @@ export default {
         regionCn: 'Mainland China',
         regionSgp: 'Singapore',
         regionHint: 'Determines the frontend script region and the server endpoint; must match your captcha instance region'
+      },
+      capCaptcha: {
+        apiEndpoint: 'Cap API Endpoint',
+        apiEndpointHint: 'Public HTTPS base URL of your self-hosted Cap instance (without the site key path). The frontend loads /assets/widget.js from this origin and CSP is updated automatically.',
+        siteKey: 'Site Key',
+        siteKeyHint: 'Public site key created in your Cap dashboard',
+        secretKey: 'Secret Key',
+        secretKeyHint: 'Private key used by the backend /siteverify check (keep this secret)',
+        secretKeyConfiguredHint: 'Secret configured. Leave empty to keep the current value.',
+        docsHint: 'Open-source, self-hosted proof-of-work CAPTCHA with no per-request billing.',
+        openDocs: 'Cap documentation'
       },
       apiKeyAcl: {
         title: 'API Key IP Access Control',

@@ -494,6 +494,51 @@ func TestAddToDirective(t *testing.T) {
 	})
 }
 
+func TestSecurityHeadersWithDynamicCSP_CapOrigin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := config.CSPConfig{
+		Enabled: true,
+		Policy:  "default-src 'self'; script-src 'self' __CSP_NONCE__; connect-src 'self'; worker-src 'self' blob:; style-src 'self'; frame-src 'self'",
+	}
+
+	t.Run("injects_cap_origin_and_wasm_unsafe_eval_when_configured", func(t *testing.T) {
+		mw := SecurityHeadersWithDynamicCSP(cfg, func() DynamicCSPOrigins {
+			return DynamicCSPOrigins{
+				FrameSrcOrigins: []string{"https://embed.example.com"},
+				CapOrigin:       "https://cap.example.com",
+			}
+		})
+
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/login", nil)
+		mw(c)
+
+		csp := w.Header().Get("Content-Security-Policy")
+		assert.Equal(t, 1, countDirectiveValue(csp, "script-src", "https://cap.example.com"))
+		assert.Equal(t, 1, countDirectiveValue(csp, "script-src", "'wasm-unsafe-eval'"))
+		assert.Equal(t, 1, countDirectiveValue(csp, "connect-src", "https://cap.example.com"))
+		assert.Equal(t, 1, countDirectiveValue(csp, "worker-src", "https://cap.example.com"))
+		assert.Equal(t, 1, countDirectiveValue(csp, "style-src", "https://cap.example.com"))
+		assert.Equal(t, 1, countDirectiveValue(csp, "frame-src", "https://cap.example.com"))
+		assert.Equal(t, 1, countDirectiveValue(csp, "frame-src", "https://embed.example.com"))
+	})
+
+	t.Run("omits_wasm_unsafe_eval_when_cap_disabled", func(t *testing.T) {
+		mw := SecurityHeadersWithDynamicCSP(cfg, func() DynamicCSPOrigins {
+			return DynamicCSPOrigins{}
+		})
+
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/login", nil)
+		mw(c)
+
+		csp := w.Header().Get("Content-Security-Policy")
+		assert.Equal(t, 0, countDirectiveValue(csp, "script-src", "'wasm-unsafe-eval'"))
+	})
+}
+
 // Benchmark tests
 func BenchmarkGenerateNonce(b *testing.B) {
 	for i := 0; i < b.N; i++ {

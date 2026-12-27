@@ -71,6 +71,12 @@ type UpdateSettingsRequest struct {
 	AliyunCaptchaPrefix          string `json:"aliyun_captcha_prefix"`
 	AliyunCaptchaRegion          string `json:"aliyun_captcha_region"`
 
+	// Cap (trycap.dev) 自托管 PoW 验证码设置
+	CapCaptchaEnabled     bool   `json:"cap_captcha_enabled"`
+	CapCaptchaAPIEndpoint string `json:"cap_captcha_api_endpoint"`
+	CapCaptchaSiteKey     string `json:"cap_captcha_site_key"`
+	CapCaptchaSecretKey   string `json:"cap_captcha_secret_key"`
+
 	// API Key IP 访问控制设置
 	APIKeyACLTrustForwardedIP *bool     `json:"api_key_acl_trust_forwarded_ip"`
 	ForwardedClientIPHeaders  *[]string `json:"forwarded_client_ip_headers"`
@@ -487,6 +493,7 @@ func settingsAuditRequest(req UpdateSettingsRequest) UpdateSettingsRequest {
 	req.TencentCaptchaCloudSecretID = strings.TrimSpace(req.TencentCaptchaCloudSecretID)
 	req.TencentCaptchaCloudSecretKey = strings.TrimSpace(req.TencentCaptchaCloudSecretKey)
 	req.AliyunCaptchaAccessKeySecret = strings.TrimSpace(req.AliyunCaptchaAccessKeySecret)
+	req.CapCaptchaSecretKey = strings.TrimSpace(req.CapCaptchaSecretKey)
 	return req
 }
 
@@ -665,14 +672,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	if _, sent := sentFields["aliyun_captcha_enabled"]; !sent {
 		aliyunCaptchaEnabled = previousSettings.AliyunCaptchaEnabled
 	}
+	capCaptchaEnabled := req.CapCaptchaEnabled
+	if _, sent := sentFields["cap_captcha_enabled"]; !sent {
+		capCaptchaEnabled = previousSettings.CapCaptchaEnabled
+	}
 	enabledCaptchaProviders := 0
-	for _, enabled := range []bool{turnstileEnabled, tencentCaptchaEnabled, aliyunCaptchaEnabled} {
+	for _, enabled := range []bool{turnstileEnabled, tencentCaptchaEnabled, aliyunCaptchaEnabled, capCaptchaEnabled} {
 		if enabled {
 			enabledCaptchaProviders++
 		}
 	}
 	if enabledCaptchaProviders > 1 {
-		response.BadRequest(c, "Multiple captcha providers (Cloudflare Turnstile / Tencent Captcha / Aliyun Captcha) cannot be enabled at the same time")
+		response.BadRequest(c, "Multiple captcha providers (Cloudflare Turnstile / Tencent Captcha / Aliyun Captcha / Cap) cannot be enabled at the same time")
 		return
 	}
 	// 阿里云地域 normalize：未发送保留已存值，非法值一律按中国内地落库
@@ -788,6 +799,88 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			previousSettings.AliyunCaptchaRegion != req.AliyunCaptchaRegion
 		if credentialsChanged {
 			if err := h.aliyunCaptchaService.ValidateCredentials(c.Request.Context(), req.AliyunCaptchaAccessKeyID, req.AliyunCaptchaAccessKeySecret, req.AliyunCaptchaSceneID, req.AliyunCaptchaRegion); err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
+		}
+	}
+
+	// JIJI: Cap (trycap.dev) 自托管 PoW 验证码参数验证
+	effectiveCapEndpoint := strings.TrimSpace(req.CapCaptchaAPIEndpoint)
+	if _, sent := sentFields["cap_captcha_api_endpoint"]; !sent {
+		effectiveCapEndpoint = previousSettings.CapCaptchaAPIEndpoint
+	} else if effectiveCapEndpoint != "" {
+		// 即使停用状态下保存，也校验非空地址，避免含凭据/非 HTTPS/私网或非法主机名落库
+		normalizedEndpoint, err := service.NormalizeCapCaptchaEndpoint(effectiveCapEndpoint)
+		if err != nil {
+			response.BadRequest(c, "Cap API Endpoint must be a valid HTTPS URL (e.g. https://cap.example.com)")
+			return
+		}
+		effectiveCapEndpoint = normalizedEndpoint
+	}
+	req.CapCaptchaAPIEndpoint = effectiveCapEndpoint
+
+	effectiveCapSiteKey := strings.TrimSpace(req.CapCaptchaSiteKey)
+	if _, sent := sentFields["cap_captcha_site_key"]; !sent {
+		effectiveCapSiteKey = previousSettings.CapCaptchaSiteKey
+	} else if effectiveCapSiteKey != "" {
+		normalizedSiteKey, err := service.ValidateCapCaptchaSiteKey(effectiveCapSiteKey)
+		if err != nil {
+			response.BadRequest(c, "Cap Site Key must be a valid path segment")
+			return
+		}
+		effectiveCapSiteKey = normalizedSiteKey
+	}
+	req.CapCaptchaSiteKey = effectiveCapSiteKey
+
+	prevNormalizedEndpoint, _ := service.NormalizeCapCaptchaEndpoint(previousSettings.CapCaptchaAPIEndpoint)
+	req.CapCaptchaSecretKey = strings.TrimSpace(req.CapCaptchaSecretKey)
+
+	// 无论启用还是停用，只要已保存过旧密钥且更换了实例地址，就必须提供新密钥，
+	// 防止通过「停用并更换地址 -> 再次启用」两步操作把旧密钥发送到新实例。
+	if strings.TrimSpace(previousSettings.CapCaptchaSecretKey) != "" &&
+		req.CapCaptchaSecretKey == "" &&
+		req.CapCaptchaAPIEndpoint != "" &&
+		prevNormalizedEndpoint != req.CapCaptchaAPIEndpoint {
+		response.BadRequest(c, "Cap Secret Key must be provided again when changing Cap API Endpoint")
+		return
+	}
+
+	if capCaptchaEnabled {
+		normalizedEndpoint, err := service.NormalizeCapCaptchaEndpoint(req.CapCaptchaAPIEndpoint)
+		if err != nil {
+			response.BadRequest(c, "Cap API Endpoint must be a valid HTTPS URL (e.g. https://cap.example.com) when enabled")
+			return
+		}
+		req.CapCaptchaAPIEndpoint = normalizedEndpoint
+
+		normalizedSiteKey, err := service.ValidateCapCaptchaSiteKey(req.CapCaptchaSiteKey)
+		if err != nil {
+			response.BadRequest(c, "Cap Site Key is required and must be a valid path segment when enabled")
+			return
+		}
+		req.CapCaptchaSiteKey = normalizedSiteKey
+
+		if req.CapCaptchaSecretKey == "" {
+			if previousSettings.CapCaptchaSecretKey == "" {
+				response.BadRequest(c, "Cap Secret Key is required when enabled")
+				return
+			}
+			// 覆盖「停用时清空旧地址后再启用新地址」的路径：无绑定旧地址的残留密钥不可复用
+			if prevNormalizedEndpoint != req.CapCaptchaAPIEndpoint {
+				response.BadRequest(c, "Cap Secret Key must be provided again when changing Cap API Endpoint")
+				return
+			}
+			req.CapCaptchaSecretKey = previousSettings.CapCaptchaSecretKey
+		}
+
+		// 当配置任一变化或从未启用切换为启用时，真实探测一次 /siteverify
+		credentialsChanged := !previousSettings.CapCaptchaEnabled ||
+			prevNormalizedEndpoint != req.CapCaptchaAPIEndpoint ||
+			previousSettings.CapCaptchaSiteKey != req.CapCaptchaSiteKey ||
+			previousSettings.CapCaptchaSecretKey != req.CapCaptchaSecretKey
+		if credentialsChanged && h.capCaptchaService != nil {
+			if err := h.capCaptchaService.ValidateCredentials(c.Request.Context(), req.CapCaptchaAPIEndpoint, req.CapCaptchaSiteKey, req.CapCaptchaSecretKey); err != nil {
 				response.ErrorFrom(c, err)
 				return
 			}
@@ -1571,6 +1664,11 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		AliyunCaptchaSceneID:                req.AliyunCaptchaSceneID,
 		AliyunCaptchaPrefix:                 req.AliyunCaptchaPrefix,
 		AliyunCaptchaRegion:                 req.AliyunCaptchaRegion,
+		// JIJI: 使用合并省略字段后的有效值，保证审计 diff 准确不误报
+		CapCaptchaEnabled:     capCaptchaEnabled,
+		CapCaptchaAPIEndpoint: req.CapCaptchaAPIEndpoint,
+		CapCaptchaSiteKey:     req.CapCaptchaSiteKey,
+		CapCaptchaSecretKey:   req.CapCaptchaSecretKey,
 		APIKeyACLTrustForwardedIP: func() bool {
 			if req.APIKeyACLTrustForwardedIP != nil {
 				return *req.APIKeyACLTrustForwardedIP
@@ -2240,6 +2338,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		AliyunCaptchaSceneID:                                   updatedSettings.AliyunCaptchaSceneID,
 		AliyunCaptchaPrefix:                                    updatedSettings.AliyunCaptchaPrefix,
 		AliyunCaptchaRegion:                                    updatedSettings.AliyunCaptchaRegion,
+		CapCaptchaEnabled:                                      updatedSettings.CapCaptchaEnabled,
+		CapCaptchaAPIEndpoint:                                  updatedSettings.CapCaptchaAPIEndpoint,
+		CapCaptchaSiteKey:                                      updatedSettings.CapCaptchaSiteKey,
+		CapCaptchaSecretKeyConfigured:                          updatedSettings.CapCaptchaSecretKeyConfigured,
 		APIKeyACLTrustForwardedIP:                              updatedSettings.APIKeyACLTrustForwardedIP,
 		ForwardedClientIPHeaders:                               updatedSettings.ForwardedClientIPHeaders,
 		LinuxDoConnectEnabled:                                  updatedSettings.LinuxDoConnectEnabled,

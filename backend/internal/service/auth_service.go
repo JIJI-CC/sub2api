@@ -81,6 +81,7 @@ type AuthService struct {
 	turnstileService      *TurnstileService
 	tencentCaptchaService *TencentCaptchaService
 	aliyunCaptchaService  *AliyunCaptchaService
+	capCaptchaService     *CapCaptchaService
 	emailQueueService     *EmailQueueService
 	promoService          *PromoService
 	affiliateService      *AffiliateService
@@ -90,7 +91,7 @@ type AuthService struct {
 }
 
 type CaptchaProof struct {
-	// TurnstileToken 承载 Cloudflare Turnstile token；阿里云验证码复用该字段承载 captchaVerifyParam
+	// TurnstileToken 承载 Cloudflare Turnstile token；阿里云验证码与 Cap 验证码复用该字段
 	TurnstileToken string
 	TencentTicket  string
 	TencentRandstr string
@@ -158,6 +159,10 @@ func (s *AuthService) SetTencentCaptchaService(tencentCaptchaService *TencentCap
 
 func (s *AuthService) SetAliyunCaptchaService(aliyunCaptchaService *AliyunCaptchaService) {
 	s.aliyunCaptchaService = aliyunCaptchaService
+}
+
+func (s *AuthService) SetCapCaptchaService(capCaptchaService *CapCaptchaService) {
+	s.capCaptchaService = capCaptchaService
 }
 
 func (s *AuthService) SetMCPGrantRevoker(revoker MCPGrantRevoker) {
@@ -431,7 +436,8 @@ func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, rem
 	turnstileEnabled := providerConfig.TurnstileEnabled
 	tencentEnabled := providerConfig.Tencent.Enabled
 	aliyunEnabled := providerConfig.Aliyun.Enabled
-	if captchaProvidersConflict(turnstileEnabled, tencentEnabled, aliyunEnabled) {
+	capEnabled := providerConfig.Cap.Enabled
+	if captchaProvidersConflict(turnstileEnabled, tencentEnabled, aliyunEnabled, capEnabled) {
 		return ErrCaptchaProviderConflict
 	}
 	if tencentEnabled {
@@ -445,6 +451,13 @@ func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, rem
 			return ErrAliyunCaptchaNotConfigured
 		}
 		return s.aliyunCaptchaService.VerifyParamWithConfig(ctx, providerConfig.Aliyun, proof.TurnstileToken)
+	}
+	// JIJI: Cap 自托管 PoW 验证码服务端校验（复用 turnstile_token 字段）
+	if capEnabled {
+		if s.capCaptchaService == nil {
+			return ErrCapCaptchaNotConfigured
+		}
+		return s.capCaptchaService.VerifyTokenWithConfig(ctx, providerConfig.Cap, proof.TurnstileToken)
 	}
 	if turnstileEnabled {
 		if s.turnstileService == nil || strings.TrimSpace(providerConfig.TurnstileSecretKey) == "" {
@@ -486,7 +499,7 @@ func (s *AuthService) VerifyActionCaptchaIfEnabled(ctx context.Context, proof Ca
 	if !tencentEnabled && !aliyunEnabled {
 		return nil
 	}
-	if captchaProvidersConflict(providerConfig.TurnstileEnabled, tencentEnabled, aliyunEnabled) {
+	if captchaProvidersConflict(providerConfig.TurnstileEnabled, tencentEnabled, aliyunEnabled, providerConfig.Cap.Enabled) {
 		return ErrCaptchaProviderConflict
 	}
 	if aliyunEnabled {

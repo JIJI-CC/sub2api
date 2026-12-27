@@ -494,6 +494,7 @@ type CaptchaProviderConfig struct {
 	TurnstileSecretKey string
 	Tencent            TencentCaptchaConfig
 	Aliyun             AliyunCaptchaConfig
+	Cap                CapCaptchaConfig
 }
 
 func (s *SettingService) GetCaptchaProviderConfig(ctx context.Context) (CaptchaProviderConfig, error) {
@@ -511,6 +512,10 @@ func (s *SettingService) GetCaptchaProviderConfig(ctx context.Context) (CaptchaP
 		SettingKeyAliyunCaptchaAccessKeySecret,
 		SettingKeyAliyunCaptchaSceneID,
 		SettingKeyAliyunCaptchaRegion,
+		SettingKeyCapCaptchaEnabled,
+		SettingKeyCapCaptchaAPIEndpoint,
+		SettingKeyCapCaptchaSiteKey,
+		SettingKeyCapCaptchaSecretKey,
 	})
 	if err != nil {
 		return CaptchaProviderConfig{}, fmt.Errorf("read captcha provider settings: %w", err)
@@ -532,6 +537,12 @@ func (s *SettingService) GetCaptchaProviderConfig(ctx context.Context) (CaptchaP
 			AccessKeySecret: values[SettingKeyAliyunCaptchaAccessKeySecret],
 			SceneID:         values[SettingKeyAliyunCaptchaSceneID],
 			Region:          normalizeAliyunCaptchaRegion(values[SettingKeyAliyunCaptchaRegion]),
+		},
+		Cap: CapCaptchaConfig{
+			Enabled:     values[SettingKeyCapCaptchaEnabled] == "true",
+			APIEndpoint: strings.TrimSpace(values[SettingKeyCapCaptchaAPIEndpoint]),
+			SiteKey:     strings.TrimSpace(values[SettingKeyCapCaptchaSiteKey]),
+			SecretKey:   strings.TrimSpace(values[SettingKeyCapCaptchaSecretKey]),
 		},
 	}, nil
 }

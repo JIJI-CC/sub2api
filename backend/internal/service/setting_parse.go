@@ -357,6 +357,10 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		AliyunCaptchaSceneID:                   settings[SettingKeyAliyunCaptchaSceneID],
 		AliyunCaptchaPrefix:                    settings[SettingKeyAliyunCaptchaPrefix],
 		AliyunCaptchaRegion:                    normalizeAliyunCaptchaRegion(settings[SettingKeyAliyunCaptchaRegion]),
+		CapCaptchaEnabled:                      settings[SettingKeyCapCaptchaEnabled] == "true",
+		CapCaptchaAPIEndpoint:                  strings.TrimSpace(settings[SettingKeyCapCaptchaAPIEndpoint]),
+		CapCaptchaSiteKey:                      strings.TrimSpace(settings[SettingKeyCapCaptchaSiteKey]),
+		CapCaptchaSecretKeyConfigured:          strings.TrimSpace(settings[SettingKeyCapCaptchaSecretKey]) != "",
 		APIKeyACLTrustForwardedIP:              apiKeyACLTrustForwardedIP,
 		ForwardedClientIPHeaders:               forwardedClientIPHeaders,
 		SiteName:                               s.getStringOrDefault(settings, SettingKeySiteName, "Sub2API"),
@@ -432,6 +436,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.TencentCaptchaCloudSecretID = settings[SettingKeyTencentCaptchaCloudSecretID]
 	result.TencentCaptchaCloudSecretKey = settings[SettingKeyTencentCaptchaCloudSecretKey]
 	result.AliyunCaptchaAccessKeySecret = settings[SettingKeyAliyunCaptchaAccessKeySecret]
+	result.CapCaptchaSecretKey = strings.TrimSpace(settings[SettingKeyCapCaptchaSecretKey])
 
 	// LinuxDo Connect 设置：
 	// - 兼容 config.yaml/env（避免老部署因为未迁移到数据库设置而被意外关闭）

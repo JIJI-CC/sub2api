@@ -39,22 +39,37 @@ func SetupRouter(
 	redisClient *redis.Client,
 ) *gin.Engine {
 	middleware2.SetIngressRejectRecorder(opsService)
-	// 缓存 iframe 页面的 origin 列表，用于动态注入 CSP frame-src
-	var cachedFrameOrigins atomic.Pointer[[]string]
-	emptyOrigins := []string{}
-	cachedFrameOrigins.Store(&emptyOrigins)
+	// JIJI: 缓存 iframe 页面和 Cap 验证码的动态 CSP origin，用于运行时热注入
+	var cachedDynamicCSP atomic.Pointer[middleware2.DynamicCSPOrigins]
+	emptyDynamicCSP := middleware2.DynamicCSPOrigins{}
+	cachedDynamicCSP.Store(&emptyDynamicCSP)
 
-	refreshFrameOrigins := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), frameSrcRefreshTimeout)
-		defer cancel()
-		origins, err := settingService.GetFrameSrcOrigins(ctx)
-		if err != nil {
-			// 获取失败时保留已有缓存，避免 frame-src 被意外清空
-			return
+	refreshDynamicCSP := func() {
+		prev := cachedDynamicCSP.Load()
+		next := middleware2.DynamicCSPOrigins{}
+		if prev != nil {
+			next.FrameSrcOrigins = prev.FrameSrcOrigins
 		}
-		cachedFrameOrigins.Store(&origins)
+
+		frameCtx, frameCancel := context.WithTimeout(context.Background(), frameSrcRefreshTimeout)
+		if origins, err := settingService.GetFrameSrcOrigins(frameCtx); err == nil {
+			next.FrameSrcOrigins = origins
+		}
+		frameCancel()
+
+		// JIJI: Cap CSP 独立超时，且查询失败时 fail-closed 清空 CapOrigin，
+		// 避免停用 Cap 后因刷新失败继续放行旧 origin 与 'wasm-unsafe-eval'。
+		capCtx, capCancel := context.WithTimeout(context.Background(), frameSrcRefreshTimeout)
+		if capOrigin, err := settingService.GetCapCaptchaOrigin(capCtx); err == nil {
+			next.CapOrigin = capOrigin
+		} else {
+			next.CapOrigin = ""
+		}
+		capCancel()
+
+		cachedDynamicCSP.Store(&next)
 	}
-	refreshFrameOrigins() // 启动时初始化
+	refreshDynamicCSP() // 启动时初始化
 
 	// 应用中间件
 	r.Use(drain.TrackWebSocketSessions())
@@ -67,11 +82,11 @@ func SetupRouter(
 	r.Use(middleware2.StreamTTFB())
 	r.Use(middleware2.Logger())
 	r.Use(middleware2.CORS(cfg.CORS))
-	r.Use(middleware2.SecurityHeaders(cfg.Security.CSP, func() []string {
-		if p := cachedFrameOrigins.Load(); p != nil {
+	r.Use(middleware2.SecurityHeadersWithDynamicCSP(cfg.Security.CSP, func() middleware2.DynamicCSPOrigins {
+		if p := cachedDynamicCSP.Load(); p != nil {
 			return *p
 		}
-		return nil
+		return middleware2.DynamicCSPOrigins{}
 	}))
 	r.Use(middleware2.ServerTiming(cfg.Server.EnableServerTiming))
 
@@ -81,17 +96,17 @@ func SetupRouter(
 		if err != nil {                                              //nolint:staticcheck // SA4023: see above
 			log.Printf("Warning: Failed to create frontend server with settings injection: %v, using legacy mode", err)
 			r.Use(web.ServeEmbeddedFrontend())
-			settingService.SetOnUpdateCallback(refreshFrameOrigins)
+			settingService.SetOnUpdateCallback(refreshDynamicCSP)
 		} else {
-			// Register combined callback: invalidate HTML cache + refresh frame origins
+			// Register combined callback: invalidate HTML cache + refresh dynamic CSP origins
 			settingService.SetOnUpdateCallback(func() {
 				frontendServer.InvalidateCache()
-				refreshFrameOrigins()
+				refreshDynamicCSP()
 			})
 			r.Use(frontendServer.Middleware())
 		}
 	} else {
-		settingService.SetOnUpdateCallback(refreshFrameOrigins)
+		settingService.SetOnUpdateCallback(refreshDynamicCSP)
 	}
 
 	// 注册路由

@@ -30,6 +30,15 @@
      - `backend/internal/service/jiji_payment_orders.go`
      - `backend/internal/handler/admin/jiji_payment_orders.go`
      - 官方文件接入点（均标 `// JIJI:`）：`payment_service.go`、`payment_order.go`、`admin/payment_handler.go`
+5. **Cap（`trycap.dev`）自托管 PoW 人机验证**
+   - 沿用现有多服务商互斥模型，将 `cap_captcha_enabled`、`cap_captcha_api_endpoint`、`cap_captcha_site_key`、`cap_captcha_secret_key` 存入既有 `settings` KV 表（零数据库迁移），与 Cloudflare Turnstile、腾讯天御、阿里云验证码 2.0 四方互斥。
+   - 后端校验强制公网 `https://` 地址（严格 RFC 1123 主机名或公网 IP、校验端口范围，启用与停用状态下均拦截含凭据/非 HTTPS/私网/带 query/非法主机名的脏 URL，公开接口仅在启用且校验合法时下发）、拒绝非法 `site_key`（含 `.` / `..`）、更换实例地址时（含停用态修改或清空后再启用）强制要求重新提供 `secret_key`（防止旧密钥发往新实例）、开启 `ValidateResolvedIP: true` 防 SSRF（客户端构造失败 fail-closed 且禁止 3xx 重定向），向 `<endpoint>/<site_key>/siteverify` 发 `POST` JSON 校验 token（限制响应体大小、日志不回显上游错误文本、异常/空 token 严格 fail-closed），保存设置时探测验证拒绝假令牌的真实 Cap 端点（兼容 `200`/`400`/`404 Token not found`）；保护范围对齐 Cloudflare Turnstile（登录、注册、发邮箱验证码、找回密码、OAuth 建号，复用 `turnstile_token` 字段）。
+   - 前端从自建 Cap 实例动态加载 `<endpoint>/assets/widget.js` 并挂载 `<cap-widget>`（自动透传页面 CSP nonce 至 `window.CAP_SCRIPT_NONCE` 与脚本标签、模块级去重在途加载），零新增 npm 依赖，加载失败或自定义元素注册超时后自动清理失败脚本并支持原地重试；路由层沿用 `SetOnUpdateCallback` 热刷新机制，独立超时读取 Cap 配置，仅在启用 Cap 时向 CSP 动态注入配置的 Cap origin 及 `'wasm-unsafe-eval'`（刷新失败时 fail-closed 清空 Cap origin），无需重启生效。
+   - 切回上游原版注意：因四家服务商互斥且上游原版不识别 Cap，若当前仅启用 Cap，替换回上游原版镜像前请先在后台切回上游支持的服务商（尤其是开启 `turnstile.required: true` 的部署），避免切回原版后失去验证码保护或拒绝登录。
+   - 改动位置：
+     - 后端新增：`backend/internal/repository/jiji_cap_captcha_verifier.go`、`backend/internal/service/jiji_cap_captcha_service.go`（及对应单测）
+     - 前端新增：`frontend/src/jiji/CapCaptchaWidget.vue`（及对应单测 `frontend/src/jiji/__tests__/CapCaptchaWidget.spec.ts`）
+     - 官方文件接入点（关键入口标 `// JIJI:`）：设置/认证/Wire/CSP（`domain_constants.go`、`setting_*.go`、`settings_view.go`、`auth_service.go`、`handler/setting_handler.go`、`handler/admin/setting_handler*.go`、`dto/settings.go`、`security_headers.go`、`router.go`、`wire*.go`）及前端（`CaptchaChallenge.vue`、`SettingsView.vue`、5 个认证视图、类型/Store/i18n）
 
 ## 分支与 tag
 
