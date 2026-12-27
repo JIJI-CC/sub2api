@@ -133,6 +133,11 @@ func (h *SystemHandler) PerformUpdate(c *gin.Context) {
 func (h *SystemHandler) GetRollbackVersions(c *gin.Context) {
 	versions, err := h.updateSvc.ListRollbackVersions(c.Request.Context())
 	if err != nil {
+		// JIJI: 保留在线回滚禁用错误的 403 状态码与 ONLINE_UPDATE_DISABLED reason
+		if errors.Is(err, service.ErrOnlineUpdateDisabled) {
+			response.ErrorFrom(c, err)
+			return
+		}
 		response.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}

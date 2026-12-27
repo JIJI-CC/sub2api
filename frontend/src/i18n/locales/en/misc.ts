@@ -30,7 +30,8 @@ export default {
     viewChangelog: 'View Changelog',
     refresh: 'Refresh',
     sourceMode: 'Source Build',
-    sourceModeHint: 'Source build, use git pull to update',
+    // JIJI: online update is disabled; guide admins to upgrade via new image
+    sourceModeHint: 'Online update is disabled; deploy a new image to upgrade',
     updateNow: 'Update Now',
     updating: 'Updating...',
     updateComplete: 'Update Complete',

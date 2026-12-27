@@ -1,6 +1,6 @@
 # JIJI 二开维护规范
 
-本仓库 fork 自 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api)，在上游**正式生产发布 Tag**（当前为 `v0.2.32`）之上做前后端逻辑二开，不新增数据库迁移。
+本仓库 fork 自 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api)，在上游**正式生产发布 Tag**（当前为 `v0.2.33`）之上做前后端逻辑二开，不新增数据库迁移。
 
 ## 当前二开特性
 
@@ -20,9 +20,9 @@
      - `backend/internal/pkg/streamttfb/jiji_streamttfb.go`
      - `backend/internal/server/middleware/jiji_stream_ttfb.go`
      - 官方文件接入点（均标 `// JIJI:`）：`router.go`、`http_upstream.go`、`gateway_usage_billing.go`、`openai_gateway_usage.go`、`openai_gateway_handler.go`、`openai_chat_completions.go`、`openai_images.go`
-3. **禁用后台在线更新与回滚**
+3. **禁用后台在线更新与回滚（保留上游新版本提醒）**
    - 上游更新源固定为 `Wei-Shaw/sub2api`，在线更新会把二开版本替换成上游原版。
-   - 由 `admin.JijiUpdateDisabled` 替换更新服务（接入点：`backend/internal/handler/wire.go` 的 `ProvideSystemHandler`），检查更新恒报最新、不访问 GitHub，执行更新/回滚接口返回 403 `ONLINE_UPDATE_DISABLED`；前端 `VersionBadge.vue` 隐藏回滚入口。
+   - 由 `admin.JijiUpdateDisabled` 包装更新服务（接入点：`backend/internal/handler/wire.go` 的 `ProvideSystemHandler`、`backend/internal/handler/admin/system_handler.go` 的 `GetRollbackVersions`）：`CheckUpdate` 透传原版 `UpdateService` 检查上游最新正式版并保留新版本提醒，但固定覆写 `build_type=source`（前端仅展示新版本提醒、GitHub Release 链接与镜像升级提示，不展示一键更新与回滚入口）；服务端执行更新/回滚及回滚版本列表接口一律返回 403 `ONLINE_UPDATE_DISABLED`；前端 `VersionBadge.vue` 隐藏回滚入口，`zh/en/misc.ts` 调整提示文案。
 4. **后台支付订单接口按更新时间增量拉取**
    - 兼容扩展 `GET /api/v1/admin/payment/orders`，新增 3 个可选 Query 参数：`sort_by`（白名单 `created_at` 默认 / `updated_at`）、`sort_order`（`desc` 默认 / `asc`）、`updated_after`（严格 RFC3339 / RFC3339Nano 时间戳，两位小时、点号小数且最多 9 位、时区偏移 `-23:59`~`+23:59`，按闭区间 `updated_at >= updated_after` 过滤；空值、重复参数、非法编码或非法格式均返回 `400`）。
    - 排序附带 `id` 二级 tie-breaker（如 `updated_at DESC, id DESC`；增量拉取推荐使用 `DESC` 并配合下一轮重叠窗口与按 ID 幂等去重——翻页期间若有订单被更新，可能造成当轮出现重复行或该新更新订单移至第 1 页并在下一轮被补齐，但可避免 `ASC + OFFSET` 永久漏掉未变更订单）；分页响应对齐后端最大页大小（`100`），并在 `data` 回显生效的 `sort_by`、`sort_order` 及（传入时的）UTC `updated_after`，对原版前端完全兼容并支持外部扩展自动探测。
@@ -45,7 +45,7 @@
 | 名称 | 含义 |
 | --- | --- |
 | `main` | 上游 `main` 的镜像，只做快进同步，**不提交任何二开代码** |
-| `jiji/main` | 二开主线，基于上游最新生产 Tag（当前 `v0.2.32`），所有二开改动最终合到这里 |
+| `jiji/main` | 二开主线，基于上游最新生产 Tag（当前 `v0.2.33`），所有二开改动最终合到这里 |
 | `jiji/feat-xxx` / `jiji/fix-xxx` | 功能/修复分支，从 `jiji/main` 拉出，完成后合回 |
 | `upstream/vX.Y.Z` | 上游 tag（本地命名空间，只读，不推送到 origin） |
 | `vX.Y.Z-jiji.N` | 我们的发布 tag（如 `v0.2.32-jiji.1`），`X.Y.Z` 为所基于的上游生产版本，`N` 为该版本上的第 N 次二开发布 |

@@ -30,7 +30,8 @@ export default {
     viewChangelog: '查看更新日志',
     refresh: '刷新',
     sourceMode: '源码构建',
-    sourceModeHint: '源码构建请使用 git pull 更新',
+    // JIJI: 在线更新已禁用，提示管理员通过部署新镜像升级
+    sourceModeHint: '在线更新已禁用，请部署新镜像升级',
     updateNow: '立即更新',
     updating: '正在更新...',
     updateComplete: '更新完成',
