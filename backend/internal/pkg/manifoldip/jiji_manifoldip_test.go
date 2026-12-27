@@ -108,8 +108,10 @@ func TestApply_OverwritesClientSpoofedHeadersOnManifoldHost(t *testing.T) {
 	if vals := req.Header.Values(EndUserHeader); len(vals) != 1 || vals[0] != "7" {
 		t.Fatalf("%s = %v, want [7]", EndUserHeader, vals)
 	}
-	if _, rawExists := req.Header["x-manifold-end-user"]; rawExists {
-		t.Fatalf("non-canonical key x-manifold-end-user should be removed")
+	for k := range req.Header {
+		if k == "x-manifold-end-user" {
+			t.Fatalf("non-canonical key %q should be removed", k)
+		}
 	}
 }
 
