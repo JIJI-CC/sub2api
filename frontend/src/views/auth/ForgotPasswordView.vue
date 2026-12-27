@@ -79,6 +79,9 @@
             :aliyun-scene-id="aliyunCaptchaSceneId"
             :aliyun-prefix="aliyunCaptchaPrefix"
             :aliyun-region="aliyunCaptchaRegion"
+            :cap-enabled="capCaptchaEnabled"
+            :cap-api-endpoint="capCaptchaApiEndpoint"
+            :cap-site-key="capCaptchaSiteKey"
             @verify="onTurnstileVerify"
             @expire="onTurnstileExpire"
             @error="onTurnstileError"
@@ -88,7 +91,7 @@
         <!-- Submit Button -->
         <button
           type="submit"
-          :disabled="isLoading || (turnstileEnabled && !turnstileToken)"
+          :disabled="isLoading || (inlineCaptchaEnabled && !turnstileToken)"
           class="btn btn-primary w-full"
         >
           <svg
@@ -163,6 +166,9 @@ const aliyunCaptchaEnabled = ref<boolean>(false)
 const aliyunCaptchaSceneId = ref<string>('')
 const aliyunCaptchaPrefix = ref<string>('')
 const aliyunCaptchaRegion = ref<string>('cn')
+const capCaptchaEnabled = ref<boolean>(false)
+const capCaptchaApiEndpoint = ref<string>('')
+const capCaptchaSiteKey = ref<string>('')
 
 // Turnstile
 const turnstileRef = ref<InstanceType<typeof TurnstileWidget> | null>(null)
@@ -174,6 +180,13 @@ const aliyunCaptchaReady = computed(
     Boolean(aliyunCaptchaSceneId.value) &&
     Boolean(aliyunCaptchaPrefix.value)
 )
+const capCaptchaReady = computed(
+  () =>
+    capCaptchaEnabled.value &&
+    Boolean(capCaptchaApiEndpoint.value) &&
+    Boolean(capCaptchaSiteKey.value)
+)
+const inlineCaptchaEnabled = computed(() => turnstileEnabled.value || capCaptchaEnabled.value)
 // 动作触发式验证码（腾讯/阿里云）：提交时弹窗验证
 const actionCaptchaEnabled = computed(
   () =>
@@ -182,7 +195,9 @@ const actionCaptchaEnabled = computed(
 )
 const captchaEnabled = computed(
   () =>
-    (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) || actionCaptchaEnabled.value
+    (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) ||
+    capCaptchaReady.value ||
+    actionCaptchaEnabled.value
 )
 
 const formData = reactive({
@@ -216,6 +231,9 @@ onMounted(async () => {
     aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
     aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
     aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
+    capCaptchaEnabled.value = settings.cap_captcha_enabled === true
+    capCaptchaApiEndpoint.value = settings.cap_captcha_api_endpoint || ''
+    capCaptchaSiteKey.value = settings.cap_captcha_site_key || ''
   } catch (error) {
     console.error('Failed to load public settings:', error)
   }
@@ -276,8 +294,8 @@ function validateForm(): boolean {
     isValid = false
   }
 
-  // Turnstile validation
-  if (turnstileEnabled.value && !turnstileToken.value) {
+  // Turnstile / Cap validation
+  if (inlineCaptchaEnabled.value && !turnstileToken.value) {
     errors.turnstile = t('auth.completeVerification')
     isValid = false
   }
@@ -304,7 +322,9 @@ async function handleSubmit(): Promise<void> {
     await forgotPassword({
       email: formData.email,
       turnstile_token:
-        turnstileEnabled.value || aliyunCaptchaEnabled.value ? turnstileToken.value : undefined,
+        turnstileEnabled.value || capCaptchaEnabled.value || aliyunCaptchaEnabled.value
+          ? turnstileToken.value
+          : undefined,
       tencent_captcha_ticket: tencentCaptchaEnabled.value ? turnstileToken.value : undefined,
       tencent_captcha_randstr: tencentCaptchaEnabled.value ? tencentCaptchaRandstr.value : undefined
     })

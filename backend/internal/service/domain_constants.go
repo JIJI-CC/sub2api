@@ -283,13 +283,19 @@ const (
 	SettingKeyTencentCaptchaCloudSecretKey = "tencent_captcha_cloud_secret_key"
 	SettingKeyTencentCaptchaRegion         = "tencent_captcha_region" // 站点："cn"|"intl"，决定前端 SDK 脚本与服务端接入点
 
-	// 阿里云验证码 2.0 设置（与 Turnstile、腾讯天御互斥，同一时间仅可启用一家）
+	// 阿里云验证码 2.0 设置（与 Turnstile、腾讯天御、Cap 互斥，同一时间仅可启用一家）
 	SettingKeyAliyunCaptchaEnabled         = "aliyun_captcha_enabled"           // 是否启用阿里云验证码
 	SettingKeyAliyunCaptchaAccessKeyID     = "aliyun_captcha_access_key_id"     // 阿里云 AccessKey ID
 	SettingKeyAliyunCaptchaAccessKeySecret = "aliyun_captcha_access_key_secret" // 阿里云 AccessKey Secret
 	SettingKeyAliyunCaptchaSceneID         = "aliyun_captcha_scene_id"          // 验证场景 ID（所有认证流程共用）
 	SettingKeyAliyunCaptchaPrefix          = "aliyun_captcha_prefix"            // 身份标，前端 SDK 初始化用
 	SettingKeyAliyunCaptchaRegion          = "aliyun_captcha_region"            // 地域："cn"|"sgp"，决定前端脚本区域与服务端接入点
+
+	// JIJI: Cap (trycap.dev) 自托管 PoW 验证码设置（与 Turnstile、腾讯天御、阿里云互斥，同一时间仅可启用一家）
+	SettingKeyCapCaptchaEnabled     = "cap_captcha_enabled"      // 是否启用 Cap 验证码
+	SettingKeyCapCaptchaAPIEndpoint = "cap_captcha_api_endpoint" // Cap 实例 HTTPS 地址（如 https://cap.example.com）
+	SettingKeyCapCaptchaSiteKey     = "cap_captcha_site_key"     // Cap Site Key（公开，下发给前端）
+	SettingKeyCapCaptchaSecretKey   = "cap_captcha_secret_key"   // Cap Secret Key（保密，后端 /siteverify 校验用）
 
 	// API Key IP 访问控制设置
 	SettingKeyAPIKeyACLTrustForwardedIP = "api_key_acl_trust_forwarded_ip" // API Key IP 白/黑名单是否信任转发 IP

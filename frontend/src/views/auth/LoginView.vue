@@ -91,6 +91,9 @@
             :aliyun-scene-id="aliyunCaptchaSceneId"
             :aliyun-prefix="aliyunCaptchaPrefix"
             :aliyun-region="aliyunCaptchaRegion"
+            :cap-enabled="capCaptchaEnabled"
+            :cap-api-endpoint="capCaptchaApiEndpoint"
+            :cap-site-key="capCaptchaSiteKey"
             @verify="onTurnstileVerify"
             @expire="onTurnstileExpire"
             @error="onTurnstileError"
@@ -100,7 +103,7 @@
         <!-- Submit Button -->
         <button
           type="submit"
-          :disabled="authActionDisabled || (turnstileEnabled && !turnstileToken)"
+          :disabled="authActionDisabled || (inlineCaptchaEnabled && !turnstileToken)"
           class="btn btn-primary w-full"
         >
           <svg
@@ -280,6 +283,9 @@ const aliyunCaptchaEnabled = ref<boolean>(false)
 const aliyunCaptchaSceneId = ref<string>('')
 const aliyunCaptchaPrefix = ref<string>('')
 const aliyunCaptchaRegion = ref<string>('cn')
+const capCaptchaEnabled = ref<boolean>(false)
+const capCaptchaApiEndpoint = ref<string>('')
+const capCaptchaSiteKey = ref<string>('')
 const linuxdoOAuthEnabled = ref<boolean>(false)
 const dingtalkOAuthEnabled = ref<boolean>(false)
 const wechatOAuthEnabled = ref<boolean>(false)
@@ -308,6 +314,14 @@ const aliyunCaptchaReady = computed(
     Boolean(aliyunCaptchaSceneId.value) &&
     Boolean(aliyunCaptchaPrefix.value)
 )
+const capCaptchaReady = computed(
+  () =>
+    capCaptchaEnabled.value &&
+    Boolean(capCaptchaApiEndpoint.value) &&
+    Boolean(capCaptchaSiteKey.value)
+)
+// 嵌入式人机验证（Turnstile / Cap）：需在表单提交前完成验证并持有 token
+const inlineCaptchaEnabled = computed(() => turnstileEnabled.value || capCaptchaEnabled.value)
 // 动作触发式验证码（腾讯/阿里云）：提交、OAuth 启动、passkey 时弹窗验证
 const actionCaptchaEnabled = computed(
   () =>
@@ -316,7 +330,9 @@ const actionCaptchaEnabled = computed(
 )
 const captchaEnabled = computed(
   () =>
-    (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) || actionCaptchaEnabled.value
+    (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) ||
+    capCaptchaReady.value ||
+    actionCaptchaEnabled.value
 )
 
 // 2FA state
@@ -392,6 +408,9 @@ onMounted(async () => {
     aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
     aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
     aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
+    capCaptchaEnabled.value = settings.cap_captcha_enabled === true
+    capCaptchaApiEndpoint.value = settings.cap_captcha_api_endpoint || ''
+    capCaptchaSiteKey.value = settings.cap_captcha_site_key || ''
     linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
     dingtalkOAuthEnabled.value = settings.dingtalk_oauth_enabled ?? false
     wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
@@ -549,8 +568,8 @@ function validateForm(): boolean {
     isValid = false
   }
 
-  // Turnstile validation
-  if (turnstileEnabled.value && !turnstileToken.value) {
+  // Turnstile / Cap validation
+  if (inlineCaptchaEnabled.value && !turnstileToken.value) {
     errors.turnstile = t('auth.completeVerification')
     isValid = false
   }
@@ -581,7 +600,9 @@ async function handleLogin(): Promise<void> {
       email: formData.email,
       password: formData.password,
       turnstile_token:
-        turnstileEnabled.value || aliyunCaptchaEnabled.value ? turnstileToken.value : undefined,
+        turnstileEnabled.value || capCaptchaEnabled.value || aliyunCaptchaEnabled.value
+          ? turnstileToken.value
+          : undefined,
       tencent_captcha_ticket: tencentCaptchaEnabled.value ? turnstileToken.value : undefined,
       tencent_captcha_randstr: tencentCaptchaEnabled.value
         ? tencentCaptchaRandstr.value

@@ -269,7 +269,8 @@ export default {
         provider: '验证服务商',
         providerTurnstile: 'Cloudflare Turnstile',
         providerTencent: '腾讯天御验证码',
-        providerAliyun: '阿里云验证码 2.0'
+        providerAliyun: '阿里云验证码 2.0',
+        providerCap: 'Cap'
       },
       tencentCaptcha: {
         title: '腾讯天御验证码',
@@ -312,6 +313,17 @@ export default {
         regionCn: '中国内地',
         regionSgp: '新加坡',
         regionHint: '决定前端脚本接入区域与服务端接入点，需与阿里云验证码实例所属地域一致'
+      },
+      capCaptcha: {
+        apiEndpoint: 'Cap 实例地址',
+        apiEndpointHint: '填写你自托管的 Cap 实例公网 HTTPS 地址（不含站点密钥路径），前端将从该地址加载 /assets/widget.js 并由后端自动放行 CSP',
+        siteKey: 'Site Key（站点密钥）',
+        siteKeyHint: '在 Cap 管理后台创建的 Site Key（公开，用于拼接挑战与验证接口）',
+        secretKey: 'Secret Key（私密密钥）',
+        secretKeyHint: '用于服务端 /siteverify 校验的私密密钥（请保密）',
+        secretKeyConfiguredHint: '密钥已配置，留空以保留当前值。',
+        docsHint: '开源自托管工作量证明验证码，无第三方按次计费。',
+        openDocs: '查看 Cap 文档'
       },
       apiKeyAcl: {
         title: 'API Key IP 访问控制',

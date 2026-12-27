@@ -203,3 +203,139 @@ func TestUpdateSettingsSubscriptionEnabledIsWritableAndKeptWhenOmitted(t *testin
 	require.Equal(t, "false", repo.values[service.SettingKeySubscriptionEnabled],
 		"a payload without subscription_enabled must not flip the stored value back to true")
 }
+
+func TestUpdateSettingsCapCaptchaValidationAndPartialPayload(t *testing.T) {
+	t.Run("rejects_cap_enabled_together_with_turnstile", func(t *testing.T) {
+		h, _ := newStepUpSwitchTestHandler(t, map[string]string{
+			service.SettingKeyTurnstileEnabled:   "true",
+			service.SettingKeyTurnstileSiteKey:   "site-key",
+			service.SettingKeyTurnstileSecretKey: "turnstile-secret",
+		})
+
+		rec := doUpdateSettings(t, h, map[string]any{
+			"cap_captcha_enabled":      true,
+			"cap_captcha_api_endpoint": "https://cap.example.com",
+			"cap_captcha_site_key":     "site-1",
+			"cap_captcha_secret_key":   "secret-1",
+		}, nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "cannot be enabled at the same time")
+	})
+
+	t.Run("rejects_non_https_cap_endpoint", func(t *testing.T) {
+		h, _ := newStepUpSwitchTestHandler(t, map[string]string{})
+
+		rec := doUpdateSettings(t, h, map[string]any{
+			"cap_captcha_enabled":      true,
+			"cap_captcha_api_endpoint": "http://cap.example.com",
+			"cap_captcha_site_key":     "site-1",
+			"cap_captcha_secret_key":   "secret-1",
+		}, nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "HTTPS")
+	})
+
+	t.Run("retains_stored_cap_settings_on_unrelated_partial_payload", func(t *testing.T) {
+		h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+			service.SettingKeyCapCaptchaEnabled:     "true",
+			service.SettingKeyCapCaptchaAPIEndpoint: "https://cap.example.com",
+			service.SettingKeyCapCaptchaSiteKey:     "site-1",
+			service.SettingKeyCapCaptchaSecretKey:   "stored-cap-secret",
+		})
+
+		rec := doUpdateSettings(t, h, map[string]any{"risk_control_enabled": true}, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "true", repo.values[service.SettingKeyCapCaptchaEnabled])
+		require.Equal(t, "https://cap.example.com", repo.values[service.SettingKeyCapCaptchaAPIEndpoint])
+		require.Equal(t, "site-1", repo.values[service.SettingKeyCapCaptchaSiteKey])
+		require.Equal(t, "stored-cap-secret", repo.values[service.SettingKeyCapCaptchaSecretKey])
+	})
+
+	t.Run("retains_stored_cap_secret_when_input_empty", func(t *testing.T) {
+		h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+			service.SettingKeyCapCaptchaAPIEndpoint: "https://cap.example.com",
+			service.SettingKeyCapCaptchaSecretKey:   "stored-cap-secret",
+		})
+
+		rec := doUpdateSettings(t, h, map[string]any{
+			"cap_captcha_enabled":      true,
+			"cap_captcha_api_endpoint": "https://cap.example.com/",
+			"cap_captcha_site_key":     "site-1",
+			"cap_captcha_secret_key":   "",
+		}, nil)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "true", repo.values[service.SettingKeyCapCaptchaEnabled])
+		require.Equal(t, "https://cap.example.com", repo.values[service.SettingKeyCapCaptchaAPIEndpoint])
+		require.Equal(t, "stored-cap-secret", repo.values[service.SettingKeyCapCaptchaSecretKey])
+	})
+
+	t.Run("requires_new_secret_when_changing_cap_endpoint", func(t *testing.T) {
+		h, _ := newStepUpSwitchTestHandler(t, map[string]string{
+			service.SettingKeyCapCaptchaEnabled:     "true",
+			service.SettingKeyCapCaptchaAPIEndpoint: "https://cap-old.example.com",
+			service.SettingKeyCapCaptchaSiteKey:     "site-1",
+			service.SettingKeyCapCaptchaSecretKey:   "old-cap-secret",
+		})
+
+		rec := doUpdateSettings(t, h, map[string]any{
+			"cap_captcha_enabled":      true,
+			"cap_captcha_api_endpoint": "https://cap-new.example.com",
+			"cap_captcha_site_key":     "site-1",
+			"cap_captcha_secret_key":   "",
+		}, nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "must be provided again")
+	})
+
+	t.Run("blocks_two_step_secret_exfiltration_via_disabled_endpoint_change", func(t *testing.T) {
+		h, _ := newStepUpSwitchTestHandler(t, map[string]string{
+			service.SettingKeyCapCaptchaEnabled:     "false",
+			service.SettingKeyCapCaptchaAPIEndpoint: "https://cap-old.example.com",
+			service.SettingKeyCapCaptchaSiteKey:     "site-1",
+			service.SettingKeyCapCaptchaSecretKey:   "old-cap-secret",
+		})
+
+		rec := doUpdateSettings(t, h, map[string]any{
+			"cap_captcha_enabled":      false,
+			"cap_captcha_api_endpoint": "https://cap-new.example.com",
+			"cap_captcha_secret_key":   "",
+		}, nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "must be provided again")
+	})
+
+	t.Run("blocks_enabling_with_lingering_secret_after_cleared_endpoint", func(t *testing.T) {
+		h, _ := newStepUpSwitchTestHandler(t, map[string]string{
+			service.SettingKeyCapCaptchaEnabled:     "false",
+			service.SettingKeyCapCaptchaAPIEndpoint: "",
+			service.SettingKeyCapCaptchaSecretKey:   "old-cap-secret",
+		})
+
+		rec := doUpdateSettings(t, h, map[string]any{
+			"cap_captcha_enabled":      true,
+			"cap_captcha_api_endpoint": "https://cap-new.example.com",
+			"cap_captcha_site_key":     "site-1",
+			"cap_captcha_secret_key":   "",
+		}, nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "must be provided again")
+	})
+
+	t.Run("rejects_dirty_cap_endpoint_even_when_disabled", func(t *testing.T) {
+		h, _ := newStepUpSwitchTestHandler(t, map[string]string{})
+
+		rec := doUpdateSettings(t, h, map[string]any{
+			"cap_captcha_enabled":      false,
+			"cap_captcha_api_endpoint": "https://user:pass@cap.example.com",
+		}, nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "HTTPS")
+	})
+}

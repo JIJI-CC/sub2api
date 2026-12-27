@@ -23,6 +23,15 @@
     @expire="emit('expire')"
     @error="emit('error')"
   />
+  <CapCaptchaWidget
+    v-else-if="capEnabled && capApiEndpoint && capSiteKey"
+    ref="capRef"
+    :api-endpoint="capApiEndpoint"
+    :site-key="capSiteKey"
+    @verify="(token: string) => emit('verify', token, '')"
+    @expire="emit('expire')"
+    @error="emit('error')"
+  />
 </template>
 
 <script setup lang="ts">
@@ -30,6 +39,8 @@ import { ref } from 'vue'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import TencentCaptchaGate from '@/components/TencentCaptchaGate.vue'
 import AliyunCaptchaWidget from '@/components/AliyunCaptchaWidget.vue'
+// JIJI: 自托管 Cap PoW 验证码组件
+import CapCaptchaWidget from '@/jiji/CapCaptchaWidget.vue'
 
 // ActionCaptchaResult 动作触发式验证（腾讯/阿里云弹窗）的结果：
 // 腾讯 token=ticket、randstr 非空；阿里云 token=captchaVerifyParam、randstr 恒为空。
@@ -49,6 +60,9 @@ const props = defineProps<{
   aliyunSceneId?: string
   aliyunPrefix?: string
   aliyunRegion?: string
+  capEnabled?: boolean
+  capApiEndpoint?: string
+  capSiteKey?: string
 }>()
 
 const emit = defineEmits<{
@@ -60,11 +74,13 @@ const emit = defineEmits<{
 const turnstileRef = ref<InstanceType<typeof TurnstileWidget> | null>(null)
 const tencentRef = ref<InstanceType<typeof TencentCaptchaGate> | null>(null)
 const aliyunRef = ref<InstanceType<typeof AliyunCaptchaWidget> | null>(null)
+const capRef = ref<InstanceType<typeof CapCaptchaWidget> | null>(null)
 
 function reset(): void {
   turnstileRef.value?.reset()
   tencentRef.value?.reset()
   aliyunRef.value?.reset()
+  capRef.value?.reset()
 }
 
 // verifyAction 弹出当前启用的动作触发式验证码（腾讯/阿里云）并等待结果；

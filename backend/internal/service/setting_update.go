@@ -232,6 +232,13 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyAliyunCaptchaSceneID] = settings.AliyunCaptchaSceneID
 	updates[SettingKeyAliyunCaptchaPrefix] = settings.AliyunCaptchaPrefix
 	updates[SettingKeyAliyunCaptchaRegion] = normalizeAliyunCaptchaRegion(settings.AliyunCaptchaRegion)
+	// Cap (trycap.dev) 自托管验证码设置（只有非空才更新密钥）
+	updates[SettingKeyCapCaptchaEnabled] = strconv.FormatBool(settings.CapCaptchaEnabled)
+	updates[SettingKeyCapCaptchaAPIEndpoint] = strings.TrimRight(strings.TrimSpace(settings.CapCaptchaAPIEndpoint), "/")
+	updates[SettingKeyCapCaptchaSiteKey] = strings.TrimSpace(settings.CapCaptchaSiteKey)
+	if strings.TrimSpace(settings.CapCaptchaSecretKey) != "" {
+		updates[SettingKeyCapCaptchaSecretKey] = strings.TrimSpace(settings.CapCaptchaSecretKey)
+	}
 	updates[SettingKeyAPIKeyACLTrustForwardedIP] = strconv.FormatBool(settings.APIKeyACLTrustForwardedIP)
 	forwardedClientIPHeadersJSON, err := json.Marshal(settings.ForwardedClientIPHeaders)
 	if err != nil {

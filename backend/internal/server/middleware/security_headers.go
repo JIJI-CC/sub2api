@@ -105,10 +105,27 @@ func GetNonceFromContext(c *gin.Context) string {
 	return ""
 }
 
+// JIJI: DynamicCSPOrigins holds runtime-refreshed origins injected into CSP directives.
+type DynamicCSPOrigins struct {
+	FrameSrcOrigins []string
+	CapOrigin       string
+}
+
 // SecurityHeaders sets baseline security headers for all responses.
 // getFrameSrcOrigins is an optional function that returns extra origins to inject into frame-src;
 // pass nil to disable dynamic frame-src injection.
 func SecurityHeaders(cfg config.CSPConfig, getFrameSrcOrigins func() []string) gin.HandlerFunc {
+	if getFrameSrcOrigins == nil {
+		return SecurityHeadersWithDynamicCSP(cfg, nil)
+	}
+	return SecurityHeadersWithDynamicCSP(cfg, func() DynamicCSPOrigins {
+		return DynamicCSPOrigins{FrameSrcOrigins: getFrameSrcOrigins()}
+	})
+}
+
+// SecurityHeadersWithDynamicCSP sets baseline security headers and dynamically injects
+// runtime-configured origins (such as iframe pages and self-hosted Cap captcha instances).
+func SecurityHeadersWithDynamicCSP(cfg config.CSPConfig, getDynamicOrigins func() DynamicCSPOrigins) gin.HandlerFunc {
 	policy := strings.TrimSpace(cfg.Policy)
 	if policy == "" {
 		policy = config.DefaultCSPPolicy
@@ -119,10 +136,31 @@ func SecurityHeaders(cfg config.CSPConfig, getFrameSrcOrigins func() []string) g
 
 	return func(c *gin.Context) {
 		finalPolicy := policy
-		if getFrameSrcOrigins != nil {
-			for _, origin := range getFrameSrcOrigins() {
-				if origin != "" {
+		if getDynamicOrigins != nil {
+			dynamic := getDynamicOrigins()
+			for _, origin := range dynamic.FrameSrcOrigins {
+				if origin != "" && !directiveHasValue(finalPolicy, "frame-src", origin) {
 					finalPolicy = addToDirective(finalPolicy, "frame-src", origin)
+				}
+			}
+			if capOrigin := strings.TrimSpace(dynamic.CapOrigin); capOrigin != "" {
+				// Cap widget loads /assets/widget.js, solves PoW in WebAssembly + Web Worker,
+				// and communicates with <origin>/<siteKey>/{challenge,redeem}.
+				capDirectives := []struct {
+					directive string
+					value     string
+				}{
+					{"script-src", capOrigin},
+					{"script-src", "'wasm-unsafe-eval'"},
+					{"connect-src", capOrigin},
+					{"worker-src", capOrigin},
+					{"style-src", capOrigin},
+					{"frame-src", capOrigin},
+				}
+				for _, item := range capDirectives {
+					if !directiveHasValue(finalPolicy, item.directive, item.value) {
+						finalPolicy = addToDirective(finalPolicy, item.directive, item.value)
+					}
 				}
 			}
 		}

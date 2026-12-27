@@ -1030,11 +1030,50 @@ describe("admin SettingsView payment visible method controls", () => {
         turnstile_enabled: false,
         tencent_captcha_enabled: false,
         aliyun_captcha_enabled: true,
+        cap_captcha_enabled: false,
         aliyun_captcha_prefix: "prefix-1",
         aliyun_captcha_scene_id: "scene-1",
         aliyun_captcha_access_key_id: "ak-id",
         aliyun_captcha_access_key_secret: "ak-secret-value",
         aliyun_captcha_region: "cn",
+      }),
+    );
+  });
+
+  it("人机验证切换到 Cap 并保存配置", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await openSecurityTab(wrapper);
+
+    const masterToggle = wrapper.get('[data-testid="captcha-enabled-toggle"]');
+    await masterToggle.setValue(true);
+
+    await wrapper.get('[data-testid="captcha-provider-cap"]').trigger("click");
+    await flushPromises();
+
+    const card = wrapper
+      .findAll(".card")
+      .find((node) => node.text().includes("admin.settings.captcha.title"));
+    expect(card).toBeDefined();
+    expect(card!.text()).toContain("admin.settings.capCaptcha.apiEndpoint");
+    expect(card!.text()).not.toContain("admin.settings.aliyunCaptcha.sceneId");
+    const inputs = card!.findAll("input").filter((input) => input.attributes("type") !== "checkbox");
+    await inputs[0]!.setValue("https://cap.example.com");
+    await inputs[1]!.setValue("site-key-1");
+    await inputs[2]!.setValue("cap-secret-1");
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turnstile_enabled: false,
+        tencent_captcha_enabled: false,
+        aliyun_captcha_enabled: false,
+        cap_captcha_enabled: true,
+        cap_captcha_api_endpoint: "https://cap.example.com",
+        cap_captcha_site_key: "site-key-1",
+        cap_captcha_secret_key: "cap-secret-1",
       }),
     );
   });

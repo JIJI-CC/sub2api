@@ -179,6 +179,9 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyAliyunCaptchaSceneID,
 		SettingKeyAliyunCaptchaPrefix,
 		SettingKeyAliyunCaptchaRegion,
+		SettingKeyCapCaptchaEnabled,
+		SettingKeyCapCaptchaAPIEndpoint,
+		SettingKeyCapCaptchaSiteKey,
 		SettingKeyAPIKeyACLTrustForwardedIP,
 		SettingKeySiteName,
 		SettingKeySiteLogo,
@@ -324,39 +327,43 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		AliyunCaptchaSceneID:                settings[SettingKeyAliyunCaptchaSceneID],
 		AliyunCaptchaPrefix:                 settings[SettingKeyAliyunCaptchaPrefix],
 		AliyunCaptchaRegion:                 normalizeAliyunCaptchaRegion(settings[SettingKeyAliyunCaptchaRegion]),
-		SiteName:                            s.getStringOrDefault(settings, SettingKeySiteName, "Sub2API"),
-		SiteLogo:                            settings[SettingKeySiteLogo],
-		SiteSubtitle:                        s.getStringOrDefault(settings, SettingKeySiteSubtitle, "Subscription to API Conversion Platform"),
-		APIBaseURL:                          settings[SettingKeyAPIBaseURL],
-		ContactInfo:                         settings[SettingKeyContactInfo],
-		DocURL:                              settings[SettingKeyDocURL],
-		HomeContent:                         settings[SettingKeyHomeContent],
-		CompactHomeEnabled:                  settings[SettingKeyCompactHomeEnabled] == "true",
-		HideCcsImportButton:                 settings[SettingKeyHideCcsImportButton] == "true",
-		PurchaseSubscriptionEnabled:         settings[SettingKeyPurchaseSubscriptionEnabled] == "true",
-		PurchaseSubscriptionURL:             strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
-		TableDefaultPageSize:                tableDefaultPageSize,
-		TablePageSizeOptions:                tablePageSizeOptions,
-		CustomMenuItems:                     settings[SettingKeyCustomMenuItems],
-		CustomEndpoints:                     settings[SettingKeyCustomEndpoints],
-		LinuxDoOAuthEnabled:                 linuxDoEnabled,
-		DingTalkOAuthEnabled:                dingTalkEnabled,
-		WeChatOAuthEnabled:                  weChatEnabled,
-		WeChatOAuthOpenEnabled:              weChatOpenEnabled,
-		WeChatOAuthMPEnabled:                weChatMPEnabled,
-		WeChatOAuthMobileEnabled:            weChatMobileEnabled,
-		BackendModeEnabled:                  settings[SettingKeyBackendModeEnabled] == "true",
-		MCPEnabled:                          s.cfg != nil && s.cfg.MCP.Enabled(),
-		PaymentEnabled:                      settings[SettingPaymentEnabled] == "true",
-		PaymentBalanceDisabled:              settings[SettingBalancePayDisabled] == "true",
-		OIDCOAuthEnabled:                    oidcEnabled,
-		OIDCOAuthProviderName:               oidcProviderName,
-		GitHubOAuthEnabled:                  gitHubEnabled,
-		GoogleOAuthEnabled:                  googleEnabled,
-		BalanceLowNotifyEnabled:             settings[SettingKeyBalanceLowNotifyEnabled] == "true",
-		AccountQuotaNotifyEnabled:           settings[SettingKeyAccountQuotaNotifyEnabled] == "true",
-		BalanceLowNotifyThreshold:           balanceLowNotifyThreshold,
-		BalanceLowNotifyRechargeURL:         settings[SettingKeyBalanceLowNotifyRechargeURL],
+		// JIJI: 仅在启用 Cap 且地址/站点键合法时对外下发，避免暴露停用或脏配置 URL
+		CapCaptchaEnabled:           settings[SettingKeyCapCaptchaEnabled] == "true",
+		CapCaptchaAPIEndpoint:       publicCapCaptchaEndpoint(settings[SettingKeyCapCaptchaEnabled] == "true", settings[SettingKeyCapCaptchaAPIEndpoint]),
+		CapCaptchaSiteKey:           publicCapCaptchaSiteKey(settings[SettingKeyCapCaptchaEnabled] == "true", settings[SettingKeyCapCaptchaSiteKey]),
+		SiteName:                    s.getStringOrDefault(settings, SettingKeySiteName, "Sub2API"),
+		SiteLogo:                    settings[SettingKeySiteLogo],
+		SiteSubtitle:                s.getStringOrDefault(settings, SettingKeySiteSubtitle, "Subscription to API Conversion Platform"),
+		APIBaseURL:                  settings[SettingKeyAPIBaseURL],
+		ContactInfo:                 settings[SettingKeyContactInfo],
+		DocURL:                      settings[SettingKeyDocURL],
+		HomeContent:                 settings[SettingKeyHomeContent],
+		CompactHomeEnabled:          settings[SettingKeyCompactHomeEnabled] == "true",
+		HideCcsImportButton:         settings[SettingKeyHideCcsImportButton] == "true",
+		PurchaseSubscriptionEnabled: settings[SettingKeyPurchaseSubscriptionEnabled] == "true",
+		PurchaseSubscriptionURL:     strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
+		TableDefaultPageSize:        tableDefaultPageSize,
+		TablePageSizeOptions:        tablePageSizeOptions,
+		CustomMenuItems:             settings[SettingKeyCustomMenuItems],
+		CustomEndpoints:             settings[SettingKeyCustomEndpoints],
+		LinuxDoOAuthEnabled:         linuxDoEnabled,
+		DingTalkOAuthEnabled:        dingTalkEnabled,
+		WeChatOAuthEnabled:          weChatEnabled,
+		WeChatOAuthOpenEnabled:      weChatOpenEnabled,
+		WeChatOAuthMPEnabled:        weChatMPEnabled,
+		WeChatOAuthMobileEnabled:    weChatMobileEnabled,
+		BackendModeEnabled:          settings[SettingKeyBackendModeEnabled] == "true",
+		MCPEnabled:                  s.cfg != nil && s.cfg.MCP.Enabled(),
+		PaymentEnabled:              settings[SettingPaymentEnabled] == "true",
+		PaymentBalanceDisabled:      settings[SettingBalancePayDisabled] == "true",
+		OIDCOAuthEnabled:            oidcEnabled,
+		OIDCOAuthProviderName:       oidcProviderName,
+		GitHubOAuthEnabled:          gitHubEnabled,
+		GoogleOAuthEnabled:          googleEnabled,
+		BalanceLowNotifyEnabled:     settings[SettingKeyBalanceLowNotifyEnabled] == "true",
+		AccountQuotaNotifyEnabled:   settings[SettingKeyAccountQuotaNotifyEnabled] == "true",
+		BalanceLowNotifyThreshold:   balanceLowNotifyThreshold,
+		BalanceLowNotifyRechargeURL: settings[SettingKeyBalanceLowNotifyRechargeURL],
 
 		ChannelMonitorEnabled:                !isFalseSettingValue(settings[SettingKeyChannelMonitorEnabled]),
 		ChannelMonitorMode:                   normalizeChannelMonitorMode(settings[SettingKeyChannelMonitorMode]),
@@ -584,6 +591,9 @@ type PublicSettingsInjectionPayload struct {
 	AliyunCaptchaSceneID                string                   `json:"aliyun_captcha_scene_id"`
 	AliyunCaptchaPrefix                 string                   `json:"aliyun_captcha_prefix"`
 	AliyunCaptchaRegion                 string                   `json:"aliyun_captcha_region"`
+	CapCaptchaEnabled                   bool                     `json:"cap_captcha_enabled"`
+	CapCaptchaAPIEndpoint               string                   `json:"cap_captcha_api_endpoint"`
+	CapCaptchaSiteKey                   string                   `json:"cap_captcha_site_key"`
 	SiteName                            string                   `json:"site_name"`
 	SiteLogo                            string                   `json:"site_logo"`
 	SiteSubtitle                        string                   `json:"site_subtitle"`
@@ -679,6 +689,9 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		AliyunCaptchaSceneID:                settings.AliyunCaptchaSceneID,
 		AliyunCaptchaPrefix:                 settings.AliyunCaptchaPrefix,
 		AliyunCaptchaRegion:                 settings.AliyunCaptchaRegion,
+		CapCaptchaEnabled:                   settings.CapCaptchaEnabled,
+		CapCaptchaAPIEndpoint:               settings.CapCaptchaAPIEndpoint,
+		CapCaptchaSiteKey:                   settings.CapCaptchaSiteKey,
 		SiteName:                            settings.SiteName,
 		SiteLogo:                            settings.SiteLogo,
 		SiteSubtitle:                        settings.SiteSubtitle,
@@ -815,6 +828,46 @@ func (s *SettingService) GetFrameSrcOrigins(ctx context.Context) ([]string, erro
 	}
 
 	return origins, nil
+}
+
+// JIJI: 仅在启用且校验通过时对外下发 Cap 实例地址与 Site Key，防止含凭据或非法配置泄露到公开接口。
+func publicCapCaptchaEndpoint(enabled bool, raw string) string {
+	if !enabled {
+		return ""
+	}
+	normalized, err := NormalizeCapCaptchaEndpoint(raw)
+	if err != nil {
+		return ""
+	}
+	return normalized
+}
+
+func publicCapCaptchaSiteKey(enabled bool, raw string) string {
+	if !enabled {
+		return ""
+	}
+	normalized, err := ValidateCapCaptchaSiteKey(raw)
+	if err != nil {
+		return ""
+	}
+	return normalized
+}
+
+// JIJI: GetCapCaptchaOrigin returns the normalized HTTPS origin of the configured Cap instance
+// when Cap captcha is enabled, or empty string otherwise. Used by the router layer to
+// dynamically inject Cap's origin and WASM directive into CSP without requiring a restart.
+func (s *SettingService) GetCapCaptchaOrigin(ctx context.Context) (string, error) {
+	values, err := s.settingRepo.GetMultiple(ctx, []string{
+		SettingKeyCapCaptchaEnabled,
+		SettingKeyCapCaptchaAPIEndpoint,
+	})
+	if err != nil {
+		return "", err
+	}
+	if values[SettingKeyCapCaptchaEnabled] != "true" {
+		return "", nil
+	}
+	return ExtractCapCaptchaOrigin(values[SettingKeyCapCaptchaAPIEndpoint]), nil
 }
 
 // extractOriginFromURL returns the scheme+host origin from rawURL.

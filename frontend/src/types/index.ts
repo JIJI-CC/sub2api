@@ -232,6 +232,9 @@ export interface PublicSettings {
   aliyun_captcha_scene_id?: string
   aliyun_captcha_prefix?: string
   aliyun_captcha_region?: string
+  cap_captcha_enabled?: boolean
+  cap_captcha_api_endpoint?: string
+  cap_captcha_site_key?: string
   site_name: string
   site_logo: string
   site_subtitle: string
