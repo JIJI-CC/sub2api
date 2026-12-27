@@ -898,12 +898,15 @@ func (s *PaymentService) AdminListOrders(ctx context.Context, userID int64, p Or
 			paymentorder.UserNameContainsFold(p.Keyword),
 		))
 	}
+	// JIJI: 按 updated_after 闭区间过滤，支持按更新时间增量拉取
+	q = applyJijiAdminOrderFilters(q, p)
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count admin orders: %w", err)
 	}
 	ps, pg := applyPagination(p.PageSize, p.Page)
-	orders, err := q.Order(dbent.Desc(paymentorder.FieldCreatedAt)).Limit(ps).Offset((pg - 1) * ps).All(ctx)
+	// JIJI: 支持按 updated_at/created_at + id tie-breaker 稳定排序
+	orders, err := q.Order(jijiAdminOrderOrdering(p)...).Limit(ps).Offset((pg - 1) * ps).All(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query admin orders: %w", err)
 	}

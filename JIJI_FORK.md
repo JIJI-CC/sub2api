@@ -23,6 +23,13 @@
 3. **禁用后台在线更新与回滚**
    - 上游更新源固定为 `Wei-Shaw/sub2api`，在线更新会把二开版本替换成上游原版。
    - 由 `admin.JijiUpdateDisabled` 替换更新服务（接入点：`backend/internal/handler/wire.go` 的 `ProvideSystemHandler`），检查更新恒报最新、不访问 GitHub，执行更新/回滚接口返回 403 `ONLINE_UPDATE_DISABLED`；前端 `VersionBadge.vue` 隐藏回滚入口。
+4. **后台支付订单接口按更新时间增量拉取**
+   - 兼容扩展 `GET /api/v1/admin/payment/orders`，新增 3 个可选 Query 参数：`sort_by`（白名单 `created_at` 默认 / `updated_at`）、`sort_order`（`desc` 默认 / `asc`）、`updated_after`（严格 RFC3339 / RFC3339Nano 时间戳，两位小时、点号小数且最多 9 位、时区偏移 `-23:59`~`+23:59`，按闭区间 `updated_at >= updated_after` 过滤；空值、重复参数、非法编码或非法格式均返回 `400`）。
+   - 排序附带 `id` 二级 tie-breaker（如 `updated_at DESC, id DESC`；增量拉取推荐使用 `DESC` 并配合下一轮重叠窗口与按 ID 幂等去重——翻页期间若有订单被更新，可能造成当轮出现重复行或该新更新订单移至第 1 页并在下一轮被补齐，但可避免 `ASC + OFFSET` 永久漏掉未变更订单）；分页响应对齐后端最大页大小（`100`），并在 `data` 回显生效的 `sort_by`、`sort_order` 及（传入时的）UTC `updated_after`，对原版前端完全兼容并支持外部扩展自动探测。
+   - 改动位置：
+     - `backend/internal/service/jiji_payment_orders.go`
+     - `backend/internal/handler/admin/jiji_payment_orders.go`
+     - 官方文件接入点（均标 `// JIJI:`）：`payment_service.go`、`payment_order.go`、`admin/payment_handler.go`
 
 ## 分支与 tag
 
@@ -66,6 +73,15 @@ git switch jiji/main && git merge --no-ff jiji/feat-xxx && git push
 - 修改上游文件时，在改动处加 `// JIJI:` 注释说明原因。
 - `wire_gen.go`、`ent/` 等生成文件冲突时，解决源文件后重新生成，不手工合并。
 
+### 代码审查规范
+
+提交或合回 `jiji/main` 前，对本分支的二开改动执行多轮只读代码审查：
+
+- **仅审二开改动**：只审查本分支相对 `jiji/main` 新增或修改的文件、接入点及相关契约/文档，原版 Sub2API 的其他代码不管、不顺手改动。
+- **Codex 循环审查（最多 5 轮）**：按实际改动范围拆分只读审查任务（如后端、前端、二开规范与文档），交由 Codex（模型 `gpt-6.3-astra`）并行审查；第 2 轮起只重审上一轮有修改的部分，某部分无成立问题即结束。审查结论由当前工具逐条核实，只修成立的真正问题（行为错误、安全漏洞、CI/lint 问题、违反本文规范或文档不一致），不在个人风格/措辞偏好上吹毛求疵。
+- **Carbon 最终把关（每分支仅 1 轮）**：Codex 全部收敛后，由 Carbon（Antigravity 的 Gemini Carbon 模型）按同样分工整体只读审 1 轮把关；Carbon 报出的问题核实修复后，只交 Codex 复审修改部分，不再让 Carbon 重审。
+- **回退与收尾检查**：Codex 不可用时改用当前工具子代理循环审查；Carbon 不可用时跳过最终把关并在交付总结中说明。全部审查通过后重新跑完相关检查（`gofmt`、`go vet`、单测与构建）。
+
 ## 同步上游新版本
 
 ```bash
@@ -107,5 +123,13 @@ git push origin v0.2.32-jiji.1      # 只推这一个 tag
     - 设置环境变量 `TRUSTED_RELAY_CIDRS=<Sub2API 服务器地址或 CIDR>`（网关与管理实例均需配置）。
     - 网关设置中将 `end_user_header` 填为 `X-Manifold-End-User`。
 - **升级方式**：在线更新与回滚已禁用，升级一律通过拉取新镜像完成。
+- **支付订单增量拉取索引（可选，零迁移）**：
+  - 为保持零数据库迁移、可无缝切回原版，仓库不新增 `migrations/*.sql`。订单量较大时，建议在生产 PostgreSQL **事务外单独执行**并发建索引（不阻塞业务读写，但会与同表 DDL / `VACUUM` 冲突）：
+    ```sql
+    CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_payment_orders_jiji_updated_at_id
+      ON payment_orders (updated_at DESC, id DESC);
+    ```
+  - 建完后可检查有效性（`SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'idx_payment_orders_jiji_updated_at_id';`）；若因中途中断遗留 `INVALID` 索引，需先执行下方删索引语句清理后再重建（否则 `IF NOT EXISTS` 会跳过）。
+  - 如未来切回原版并希望彻底清理该索引，同样在事务外执行：`DROP INDEX CONCURRENTLY IF EXISTS idx_payment_orders_jiji_updated_at_id;`
 - `deploy/install.sh`、`deploy/docker-deploy.sh` 默认指向上游仓库与镜像，部署时请改用 `ghcr.io/jiji-cc/sub2api` 镜像。
 - GHCR 包默认私有，服务器拉取需 `docker login ghcr.io`，或在 GitHub Packages 设置中将其改为公开。
