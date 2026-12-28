@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
@@ -134,4 +135,35 @@ func TestCapCaptchaVerifier_PreservesAuthStatusWithoutJSON(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusForbidden, res.StatusCode)
 	require.False(t, res.Success)
+}
+
+func TestCapCaptchaVerifier_AllowsPrivateHostOnlyForEnvOverride(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/site-123/siteverify", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	defer srv.Close()
+
+	otherSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	defer otherSrv.Close()
+
+	verifier := NewCapCaptchaVerifier()
+
+	// 未配置 CAP_CAPTCHA_VERIFY_ENDPOINT 时，回环/内网地址必须被 SSRF 校验拒绝。
+	_, err := verifier.VerifyToken(context.Background(), srv.URL+"/site-123/siteverify", "secret-xyz", "cap-token")
+	require.Error(t, err)
+
+	// 配置环境变量后，仅命中该内网地址的请求放行，其他内网地址仍然被 SSRF 拦截。
+	t.Setenv(service.CapCaptchaVerifyEndpointEnv, srv.URL)
+
+	res, err := verifier.VerifyToken(context.Background(), srv.URL+"/site-123/siteverify", "secret-xyz", "cap-token")
+	require.NoError(t, err)
+	require.True(t, res.Success)
+
+	_, err = verifier.VerifyToken(context.Background(), otherSrv.URL+"/site-123/siteverify", "secret-xyz", "cap-token")
+	require.Error(t, err)
 }

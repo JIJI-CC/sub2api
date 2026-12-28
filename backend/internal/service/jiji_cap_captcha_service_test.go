@@ -161,6 +161,33 @@ func TestCapCaptchaServiceVerifyToken(t *testing.T) {
 		require.ErrorIs(t, err, ErrCapCaptchaVerificationFailed)
 	})
 
+	t.Run("uses_internal_verify_endpoint_env_override_without_exposing_to_public_settings", func(t *testing.T) {
+		t.Setenv(CapCaptchaVerifyEndpointEnv, "http://172.18.0.56:3000/")
+		spy := &capVerifierSpy{}
+		svc := NewCapCaptchaService(nil, spy)
+
+		err := svc.VerifyTokenWithConfig(context.Background(), capTestConfig(), "valid-cap-token")
+		require.NoError(t, err)
+		require.Equal(t, 1, spy.called)
+		require.Equal(t, "http://172.18.0.56:3000/site-key-1/siteverify", spy.lastVerifyURL)
+
+		// 确认对外公开配置仍返回公网 cap_captcha_api_endpoint，不泄露内网地址。
+		settingService := NewSettingService(&settingPublicRepoStub{values: capEnabledSettings()}, &config.Config{})
+		pub, err := settingService.GetPublicSettings(context.Background())
+		require.NoError(t, err)
+		require.Equal(t, "https://cap.example.com", pub.CapCaptchaAPIEndpoint)
+	})
+
+	t.Run("fails_closed_on_invalid_internal_verify_endpoint_env", func(t *testing.T) {
+		t.Setenv(CapCaptchaVerifyEndpointEnv, "http://user:pass@172.18.0.56:3000")
+		spy := &capVerifierSpy{}
+		svc := NewCapCaptchaService(nil, spy)
+
+		err := svc.VerifyTokenWithConfig(context.Background(), capTestConfig(), "valid-cap-token")
+		require.ErrorIs(t, err, ErrCapCaptchaNotConfigured)
+		require.Equal(t, 0, spy.called)
+	})
+
 	t.Run("rejects_incomplete_config", func(t *testing.T) {
 		spy := &capVerifierSpy{}
 		svc := NewCapCaptchaService(nil, spy)
@@ -243,6 +270,26 @@ func TestCapCaptchaServiceValidateCredentials(t *testing.T) {
 
 		err := svc.ValidateCredentials(context.Background(), "https://cap.example.com", "missing", "secret-1")
 		require.ErrorIs(t, err, ErrCapCaptchaInvalidConfig)
+	})
+
+	t.Run("uses_internal_verify_endpoint_env_override", func(t *testing.T) {
+		t.Setenv(CapCaptchaVerifyEndpointEnv, "http://172.18.0.56:3000")
+		spy := &capVerifierSpy{result: &CapCaptchaVerifyResponse{StatusCode: 404, HasSuccess: true, Success: false, Error: "Token not found"}}
+		svc := NewCapCaptchaService(nil, spy)
+
+		err := svc.ValidateCredentials(context.Background(), "https://cap.example.com", "site-1", "secret-1")
+		require.NoError(t, err)
+		require.Equal(t, "http://172.18.0.56:3000/site-1/siteverify", spy.lastVerifyURL)
+	})
+
+	t.Run("rejects_invalid_public_endpoint_even_with_internal_override", func(t *testing.T) {
+		t.Setenv(CapCaptchaVerifyEndpointEnv, "http://172.18.0.56:3000")
+		spy := &capVerifierSpy{}
+		svc := NewCapCaptchaService(nil, spy)
+
+		err := svc.ValidateCredentials(context.Background(), "http://172.18.0.56:3000", "site-1", "secret-1")
+		require.ErrorIs(t, err, ErrCapCaptchaInvalidConfig)
+		require.Equal(t, 0, spy.called)
 	})
 
 	t.Run("rejects_unrelated_empty_json_object", func(t *testing.T) {
