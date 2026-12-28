@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -17,8 +18,9 @@ import (
 const capCaptchaMaxResponseBytes = 64 * 1024
 
 type capCaptchaVerifier struct {
-	httpClient *http.Client
-	initErr    error
+	httpClient         *http.Client
+	internalHTTPClient *http.Client
+	initErr            error
 }
 
 type capSiteVerifyRequest struct {
@@ -34,6 +36,8 @@ type capSiteVerifyPayload struct {
 // NewCapCaptchaVerifier creates a Cap /siteverify verifier with SSRF IP validation enabled.
 // If the validated HTTP client cannot be constructed, initErr is retained so VerifyToken fails closed
 // instead of silently falling back to an unvalidated http.Client.
+// A separate internalHTTPClient (with AllowPrivateHosts) is used exclusively when verifyURL
+// matches the operator-configured CAP_CAPTCHA_VERIFY_ENDPOINT environment override.
 func NewCapCaptchaVerifier() service.CapCaptchaVerifier {
 	sharedClient, err := httpclient.GetClient(httpclient.Options{
 		Timeout:            10 * time.Second,
@@ -42,9 +46,38 @@ func NewCapCaptchaVerifier() service.CapCaptchaVerifier {
 	if err != nil {
 		return &capCaptchaVerifier{initErr: fmt.Errorf("init validated http client: %w", err)}
 	}
-	return &capCaptchaVerifier{
-		httpClient: sharedClient,
+	internalClient, err := httpclient.GetClient(httpclient.Options{
+		Timeout:            10 * time.Second,
+		ValidateResolvedIP: true,
+		AllowPrivateHosts:  true,
+	})
+	if err != nil {
+		return &capCaptchaVerifier{initErr: fmt.Errorf("init internal http client: %w", err)}
 	}
+	return &capCaptchaVerifier{
+		httpClient:         sharedClient,
+		internalHTTPClient: internalClient,
+	}
+}
+
+func isTrustedInternalCapVerifyURL(verifyURL string) bool {
+	overrideEndpoint, hasOverride, err := service.ResolveCapCaptchaVerifyEndpointOverride()
+	if err != nil || !hasOverride {
+		return false
+	}
+	if verifyURL != overrideEndpoint && !strings.HasPrefix(verifyURL, overrideEndpoint+"/") {
+		return false
+	}
+	parsedVerify, err := url.Parse(verifyURL)
+	if err != nil {
+		return false
+	}
+	parsedOverride, err := url.Parse(overrideEndpoint)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(parsedVerify.Scheme, parsedOverride.Scheme) &&
+		strings.EqualFold(parsedVerify.Host, parsedOverride.Host)
 }
 
 func (v *capCaptchaVerifier) VerifyToken(ctx context.Context, verifyURL, secretKey, token string) (*service.CapCaptchaVerifyResponse, error) {
@@ -75,7 +108,11 @@ func (v *capCaptchaVerifier) VerifyToken(ctx context.Context, verifyURL, secretK
 
 	// 浅拷贝共享 client 并禁用 3xx 重定向，防止 307/308 把 secret 转发到跨源或明文 HTTP，
 	// 也防止 301/302/303 将 POST 降级为 GET。
-	client := *v.httpClient
+	baseClient := v.httpClient
+	if v.internalHTTPClient != nil && isTrustedInternalCapVerifyURL(verifyURL) {
+		baseClient = v.internalHTTPClient
+	}
+	client := *baseClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}

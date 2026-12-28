@@ -35,7 +35,18 @@ const pendingScriptLoads = new Map<string, PendingScriptEntry>()
 declare global {
   interface Window {
     CAP_SCRIPT_NONCE?: string
+    CAP_CUSTOM_WASM_URL?: string
+    CAP_CUSTOM_HASHWX_URL?: string
   }
+}
+
+function configureCapWasmUrls(apiEndpoint: string): void {
+  if (typeof window === 'undefined' || !apiEndpoint) {
+    return
+  }
+  // 指向自托管的 Cap WASM 资源，避免 widget.js 回退拉取 cdn.jsdelivr.net
+  window.CAP_CUSTOM_WASM_URL = `${apiEndpoint}/assets/cap_wasm_bg.wasm`
+  window.CAP_CUSTOM_HASHWX_URL = `${apiEndpoint}/assets/hashwx.wasm`
 }
 
 function resolveDocumentCSPNonce(): string {
@@ -282,6 +293,7 @@ const initialize = async () => {
   loading.value = true
   loadError.value = false
   try {
+    configureCapWasmUrls(normalizedEndpoint.value)
     await loadCapScriptShared(scriptSrc.value)
     if (!unmounted && seq === initSeq) {
       scriptLoaded.value = true

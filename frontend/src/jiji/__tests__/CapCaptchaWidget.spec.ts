@@ -13,6 +13,8 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
   delete window.CAP_SCRIPT_NONCE
+  delete window.CAP_CUSTOM_WASM_URL
+  delete window.CAP_CUSTOM_HASHWX_URL
   document.querySelectorAll('script[src*="cap.example.com"], script[data-test-nonce]').forEach((el) =>
     el.remove()
   )
@@ -35,6 +37,8 @@ describe('CapCaptchaWidget', () => {
     })
 
     expect(wrapper.get('[role="status"]').text()).toBe('auth.captchaLoading')
+    expect(window.CAP_CUSTOM_WASM_URL).toBe('https://cap.example.com/assets/cap_wasm_bg.wasm')
+    expect(window.CAP_CUSTOM_HASHWX_URL).toBe('https://cap.example.com/assets/hashwx.wasm')
     const script = document.querySelector<HTMLScriptElement>(`script[src="${scriptSrc}"]`)
     expect(script).not.toBeNull()
 
@@ -170,6 +174,8 @@ describe('CapCaptchaWidget', () => {
 
     expect(wrapper.find('.cap-captcha-wrapper').exists()).toBe(false)
     expect(document.querySelector('script[src*="/assets/widget.js"]')).toBeNull()
+    expect(window.CAP_CUSTOM_WASM_URL).toBeUndefined()
+    expect(window.CAP_CUSTOM_HASHWX_URL).toBeUndefined()
   })
 
   it('deduplicates concurrent loads after script load fired while custom element registration is pending', async () => {
@@ -229,5 +235,52 @@ describe('CapCaptchaWidget', () => {
     script!.dispatchEvent(new Event('load'))
     await flushPromises()
     expect(wrapper.element.querySelector('cap-widget')).not.toBeNull()
+  })
+
+  it('sets self-hosted WASM globals before injecting widget.js and updates them when apiEndpoint changes', async () => {
+    vi.spyOn(window.customElements, 'get').mockReturnValue(undefined)
+    vi.spyOn(window.customElements, 'whenDefined').mockResolvedValue(
+      HTMLElement as unknown as CustomElementConstructor
+    )
+
+    const observedGlobalsAtAppend: Array<{ wasm?: string; hashwx?: string }> = []
+    const origAppendChild = document.head.appendChild.bind(document.head)
+    vi.spyOn(document.head, 'appendChild').mockImplementation(((node: Node) => {
+      if (node instanceof HTMLScriptElement && node.src.endsWith('/assets/widget.js')) {
+        observedGlobalsAtAppend.push({
+          wasm: window.CAP_CUSTOM_WASM_URL,
+          hashwx: window.CAP_CUSTOM_HASHWX_URL
+        })
+      }
+      return origAppendChild(node)
+    }) as typeof document.head.appendChild)
+
+    wrapper = mount(CapCaptchaWidget, {
+      props: {
+        apiEndpoint: 'https://cap.example.com///',
+        siteKey: 'site-abc'
+      }
+    })
+
+    expect(observedGlobalsAtAppend).toEqual([
+      {
+        wasm: 'https://cap.example.com/assets/cap_wasm_bg.wasm',
+        hashwx: 'https://cap.example.com/assets/hashwx.wasm'
+      }
+    ])
+
+    const script = document.querySelector<HTMLScriptElement>(`script[src="${scriptSrc}"]`)
+    script!.dispatchEvent(new Event('load'))
+    await flushPromises()
+
+    vi.spyOn(window.customElements, 'get').mockReturnValue(
+      HTMLElement as unknown as CustomElementConstructor
+    )
+
+    await wrapper.setProps({ apiEndpoint: 'https://cap-alt.example.com/' })
+    await flushPromises()
+
+    expect(window.CAP_CUSTOM_WASM_URL).toBe('https://cap-alt.example.com/assets/cap_wasm_bg.wasm')
+    expect(window.CAP_CUSTOM_HASHWX_URL).toBe('https://cap-alt.example.com/assets/hashwx.wasm')
   })
 })

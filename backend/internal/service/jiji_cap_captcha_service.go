@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -19,7 +20,12 @@ var (
 	ErrCapCaptchaInvalidSecretKey   = infraerrors.BadRequest("CAP_CAPTCHA_INVALID_SECRET_KEY", "invalid cap captcha secret key")
 )
 
-const capCredentialValidationToken = "sub2api-credential-validation"
+const (
+	capCredentialValidationToken = "sub2api-credential-validation"
+	// CapCaptchaVerifyEndpointEnv 可选的节点级后端 /siteverify 地址覆盖（例如 http://172.18.0.56:3000）。
+	// 留空时默认复用数据库中的 cap_captcha_api_endpoint；配置后仅用于服务端校验，不下发给前端、不写数据库。
+	CapCaptchaVerifyEndpointEnv = "CAP_CAPTCHA_VERIFY_ENDPOINT"
+)
 
 // CapCaptchaConfig contains the credentials required by Cap's self-hosted
 // /siteverify endpoint. SecretKey must never be returned by a public handler.
@@ -149,6 +155,60 @@ func ValidateCapCaptchaSiteKey(raw string) (string, error) {
 	return trimmed, nil
 }
 
+// NormalizeCapCaptchaInternalVerifyEndpoint validates an operator-supplied backend-only
+// Cap verify endpoint override (from CAP_CAPTCHA_VERIFY_ENDPOINT).
+// Unlike NormalizeCapCaptchaEndpoint, it permits http:// and private/loopback hosts for
+// same-host or VPC deployments while still rejecting credentials, query, fragment, and invalid ports.
+func NormalizeCapCaptchaInternalVerifyEndpoint(raw string) (string, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" || strings.Contains(trimmed, "\\") {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+	if (!strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https")) || strings.TrimSpace(parsed.Host) == "" {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+	if strings.Contains(parsed.Host, "%") || strings.HasSuffix(parsed.Host, ":") {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+
+	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	if host == "" {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+	if net.ParseIP(host) == nil && !isStrictRFC1123Hostname(host) {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+
+	normalized, err := urlvalidator.ValidateHTTPURL(trimmed, true, urlvalidator.ValidationOptions{
+		AllowPrivate: true,
+	})
+	if err != nil {
+		return "", ErrCapCaptchaInvalidConfig
+	}
+	return strings.TrimRight(normalized, "/"), nil
+}
+
+// ResolveCapCaptchaVerifyEndpointOverride reads and validates CAP_CAPTCHA_VERIFY_ENDPOINT.
+// Returns ("", false, nil) when unset so callers fall back to the public cap_captcha_api_endpoint.
+func ResolveCapCaptchaVerifyEndpointOverride() (string, bool, error) {
+	raw := strings.TrimSpace(os.Getenv(CapCaptchaVerifyEndpointEnv))
+	if raw == "" {
+		return "", false, nil
+	}
+	normalized, err := NormalizeCapCaptchaInternalVerifyEndpoint(raw)
+	if err != nil {
+		return "", true, err
+	}
+	return normalized, true, nil
+}
+
 // BuildCapCaptchaVerifyURL builds <endpoint>/<siteKey>/siteverify.
 func BuildCapCaptchaVerifyURL(apiEndpoint, siteKey string) (string, error) {
 	normalizedEndpoint, err := NormalizeCapCaptchaEndpoint(apiEndpoint)
@@ -162,13 +222,33 @@ func BuildCapCaptchaVerifyURL(apiEndpoint, siteKey string) (string, error) {
 	return normalizedEndpoint + "/" + url.PathEscape(normalizedSiteKey) + "/siteverify", nil
 }
 
+func resolveCapCaptchaVerifyURL(apiEndpoint, siteKey string) (string, error) {
+	publicVerifyURL, err := BuildCapCaptchaVerifyURL(apiEndpoint, siteKey)
+	if err != nil {
+		return "", err
+	}
+	overrideEndpoint, hasOverride, err := ResolveCapCaptchaVerifyEndpointOverride()
+	if err != nil {
+		logger.LegacyPrintf("service.cap_captcha", "%s", "[CapCaptcha] invalid CAP_CAPTCHA_VERIFY_ENDPOINT override")
+		return "", err
+	}
+	if !hasOverride {
+		return publicVerifyURL, nil
+	}
+	normalizedSiteKey, err := ValidateCapCaptchaSiteKey(siteKey)
+	if err != nil {
+		return "", err
+	}
+	return overrideEndpoint + "/" + url.PathEscape(normalizedSiteKey) + "/siteverify", nil
+}
+
 // VerifyTokenWithConfig verifies a Cap widget token against the configured instance.
 // Network or verifier errors fail closed to prevent bypassing captcha protection.
 func (s *CapCaptchaService) VerifyTokenWithConfig(ctx context.Context, config CapCaptchaConfig, token string) error {
 	if s == nil || s.verifier == nil {
 		return ErrCapCaptchaNotConfigured
 	}
-	verifyURL, err := BuildCapCaptchaVerifyURL(config.APIEndpoint, config.SiteKey)
+	verifyURL, err := resolveCapCaptchaVerifyURL(config.APIEndpoint, config.SiteKey)
 	if err != nil || strings.TrimSpace(config.SecretKey) == "" {
 		logger.LegacyPrintf("service.cap_captcha", "%s", "[CapCaptcha] configuration incomplete or invalid")
 		return ErrCapCaptchaNotConfigured
@@ -208,7 +288,7 @@ func (s *CapCaptchaService) ValidateCredentials(ctx context.Context, apiEndpoint
 	if s == nil || s.verifier == nil {
 		return ErrCapCaptchaNotConfigured
 	}
-	verifyURL, err := BuildCapCaptchaVerifyURL(apiEndpoint, siteKey)
+	verifyURL, err := resolveCapCaptchaVerifyURL(apiEndpoint, siteKey)
 	if err != nil {
 		return err
 	}
