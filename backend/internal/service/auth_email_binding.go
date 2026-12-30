@@ -105,6 +105,10 @@ func (s *AuthService) SendEmailIdentityBindCode(ctx context.Context, userID int6
 	if isReservedEmail(normalizedEmail) {
 		return ErrEmailReserved
 	}
+	// JIJI: 提前拦截无效邮箱，避免触发查库与发信。
+	if err := ValidateRecipientEmail(normalizedEmail); err != nil {
+		return err
+	}
 	if err := s.validateRegistrationEmailPolicy(ctx, normalizedEmail); err != nil {
 		return err
 	}

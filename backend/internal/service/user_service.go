@@ -1217,6 +1217,10 @@ func (s *UserService) Delete(ctx context.Context, userID int64) error {
 
 // SendNotifyEmailCode sends a verification code to the extra notification email.
 func (s *UserService) SendNotifyEmailCode(ctx context.Context, userID int64, email string, emailService *EmailService, cache EmailCache, locale ...string) error {
+	// JIJI: 邮箱无效时在限流与生成验证码前直接拒绝。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return err
+	}
 	if err := checkNotifyCodeRateLimit(ctx, cache, userID, email); err != nil {
 		return err
 	}

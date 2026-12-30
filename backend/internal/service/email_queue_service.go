@@ -101,6 +101,11 @@ func (s *EmailQueueService) processTask(workerID int, task EmailTask) {
 
 // EnqueueVerifyCode 将验证码发送任务加入队列
 func (s *EmailQueueService) EnqueueVerifyCode(email, siteName string, locale ...string) error {
+	// JIJI: 邮箱无效时拒绝入队，避免无效任务占用队列与触发发信。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return err
+	}
+
 	task := EmailTask{
 		Email:    email,
 		SiteName: siteName,
@@ -119,6 +124,11 @@ func (s *EmailQueueService) EnqueueVerifyCode(email, siteName string, locale ...
 
 // EnqueuePasswordReset 将密码重置邮件任务加入队列
 func (s *EmailQueueService) EnqueuePasswordReset(email, siteName, resetURL string, locale ...string) error {
+	// JIJI: 邮箱无效时拒绝入队，避免无效任务占用队列与触发发信。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return err
+	}
+
 	task := EmailTask{
 		Email:    email,
 		SiteName: siteName,

@@ -2317,6 +2317,11 @@ func (s *ContentModerationService) sendFlaggedNotificationSideEffects(ctx contex
 	if s.emailService == nil || strings.TrimSpace(log.UserEmail) == "" {
 		return
 	}
+	// JIJI: 风控通知遇到无效/合成邮箱时静默跳过，且保持 EmailSent = false。
+	if !IsValidRecipientEmail(log.UserEmail) {
+		slog.Info("content_moderation.email_skipped_invalid_recipient", "user_id", contentModerationEmailUserID(log), "recipient_hash", notificationEmailHash(log.UserEmail))
+		return
+	}
 	emailSent := false
 	if cfg.EmailOnHit {
 		if err := s.sendViolationEmail(ctx, cfg, log); err != nil {
@@ -3472,16 +3477,21 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 	}
 	emailSent := false
 	if !logOnly && s.emailService != nil && strings.TrimSpace(log.UserEmail) != "" {
-		if err := s.sendCyberPolicyEmail(ctx, log); err != nil {
-			slog.Warn("content_moderation.cyber_email_failed", "user_id", in.UserID, "error", err)
+		// JIJI: 网络安全策略通知遇到无效/合成邮箱时静默跳过，保持 emailSent = false。
+		if !IsValidRecipientEmail(log.UserEmail) {
+			slog.Info("content_moderation.cyber_email_skipped_invalid_recipient", "user_id", in.UserID, "recipient_hash", notificationEmailHash(log.UserEmail))
 		} else {
-			emailSent = true
-		}
-		if autoBanned {
-			if err := s.sendAccountDisabledEmail(ctx, cfg, log); err != nil {
-				slog.Warn("content_moderation.cyber_ban_email_failed", "user_id", in.UserID, "error", err)
+			if err := s.sendCyberPolicyEmail(ctx, log); err != nil {
+				slog.Warn("content_moderation.cyber_email_failed", "user_id", in.UserID, "error", err)
 			} else {
 				emailSent = true
+			}
+			if autoBanned {
+				if err := s.sendAccountDisabledEmail(ctx, cfg, log); err != nil {
+					slog.Warn("content_moderation.cyber_ban_email_failed", "user_id", in.UserID, "error", err)
+				} else {
+					emailSent = true
+				}
 			}
 		}
 	}

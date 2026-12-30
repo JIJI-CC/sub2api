@@ -347,6 +347,11 @@ func (s *OpsScheduledReportService) runReport(ctx context.Context, report *opsSc
 		if addr == "" {
 			continue
 		}
+		// JIJI: 跳过无效收件人，避免无效投递计数与 SMTP 错误。
+		if !IsValidRecipientEmail(addr) {
+			log.Printf("[OpsScheduledReports] Skipping scheduled report email for invalid recipient hash=%s report=%s", notificationEmailHash(addr), strings.TrimSpace(report.Name))
+			continue
+		}
 		attempts++
 		locale := ""
 		if s.emailService.notificationEmailService != nil {

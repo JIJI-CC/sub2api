@@ -515,6 +515,11 @@ func (s *PaymentService) dispatchPaymentFulfillmentNotification(o *dbent.Payment
 }
 
 func (s *PaymentService) sendBalanceRechargeSuccessNotification(ctx context.Context, o *dbent.PaymentOrder) error {
+	// JIJI: 支付通知遇到无效/合成邮箱时静默跳过，避免无意义 SMTP 退信与告警日志。
+	if !IsValidRecipientEmail(o.UserEmail) {
+		slog.Info("payment fulfillment notification email skipped: invalid recipient email", "order_id", o.ID, "event", NotificationEmailEventBalanceRechargeSuccess, "recipient_hash", notificationEmailHash(o.UserEmail))
+		return nil
+	}
 	currentBalance := ""
 	if s.userRepo != nil {
 		if user, err := s.userRepo.GetByID(ctx, o.UserID); err == nil && user != nil {
@@ -537,6 +542,11 @@ func (s *PaymentService) sendBalanceRechargeSuccessNotification(ctx context.Cont
 }
 
 func (s *PaymentService) sendSubscriptionPurchaseSuccessNotification(ctx context.Context, o *dbent.PaymentOrder) error {
+	// JIJI: 支付通知遇到无效/合成邮箱时静默跳过，避免无意义 SMTP 退信与告警日志。
+	if !IsValidRecipientEmail(o.UserEmail) {
+		slog.Info("payment fulfillment notification email skipped: invalid recipient email", "order_id", o.ID, "event", NotificationEmailEventSubscriptionPurchaseSuccess, "recipient_hash", notificationEmailHash(o.UserEmail))
+		return nil
+	}
 	variables := map[string]string{
 		"subscription_group": "Subscription",
 		"subscription_days":  "",

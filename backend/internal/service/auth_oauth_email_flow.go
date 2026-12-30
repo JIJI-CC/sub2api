@@ -39,6 +39,10 @@ func (s *AuthService) SendPendingOAuthVerifyCode(ctx context.Context, email stri
 	if isReservedEmail(email) {
 		return nil, ErrEmailReserved
 	}
+	// JIJI: 提前拦截无效邮箱，避免触发配额校验与发信。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return nil, err
+	}
 	if s == nil || s.emailService == nil {
 		return nil, ErrServiceUnavailable
 	}

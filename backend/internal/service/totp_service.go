@@ -552,6 +552,10 @@ func (s *TotpService) SendVerifyCode(ctx context.Context, userID int64, locale .
 	if err != nil {
 		return fmt.Errorf("get user: %w", err)
 	}
+	// JIJI: 用户邮箱无效（如未换绑的 OAuth 合成邮箱）时直接拒绝发码。
+	if err := ValidateRecipientEmail(user.Email); err != nil {
+		return err
+	}
 
 	// Get site name for email
 	siteName := s.settingService.GetSiteName(ctx)
