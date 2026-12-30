@@ -329,6 +329,10 @@ func (s *AuthService) SendVerifyCode(ctx context.Context, email string, locale .
 	if isReservedEmail(email) {
 		return ErrEmailReserved
 	}
+	// JIJI: 提前拦截无效邮箱，避免无效查库与发信。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return err
+	}
 	// 检查邮箱是否已存在（含 +别名 / Gmail 点号变体归一化，防止单个收件箱批量派生注册）
 	existsEmail, err := s.existsByEmailOrAlias(ctx, email)
 	if err != nil {
@@ -368,6 +372,10 @@ func (s *AuthService) SendVerifyCodeAsync(ctx context.Context, email string, loc
 
 	if isReservedEmail(email) {
 		return nil, ErrEmailReserved
+	}
+	// JIJI: 提前拦截无效邮箱，避免无效查库与入队。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return nil, err
 	}
 	// 检查邮箱是否已存在（含 +别名 / Gmail 点号变体归一化；在发信前拦截，避免批量脚本消耗发信配额）
 	existsEmail, err := s.existsByEmailOrAlias(ctx, email)
@@ -1573,6 +1581,12 @@ func (s *AuthService) IsPasswordResetEnabled(ctx context.Context) bool {
 // Returns (siteName, resetURL, shouldProceed)
 // shouldProceed is false when we should silently return success (to prevent enumeration)
 func (s *AuthService) preparePasswordReset(ctx context.Context, email, frontendBaseURL string) (string, string, bool) {
+	// JIJI: 邮箱无效时静默跳过，保持防枚举语义且不触发发信。
+	if !IsValidRecipientEmail(email) {
+		logger.LegacyPrintf("service.auth", "[Auth] Password reset skipped for invalid email: %s", email)
+		return "", "", false
+	}
+
 	// Check if user exists (but don't reveal this to the caller)
 	user, err := s.userRepo.GetByEmail(ctx, email)
 	if err != nil {

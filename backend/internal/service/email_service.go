@@ -185,6 +185,10 @@ func (s *EmailService) GetSMTPConfig(ctx context.Context) (*SMTPConfig, error) {
 
 // SendEmail 发送邮件（使用数据库中保存的配置）
 func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) error {
+	// JIJI: 邮箱无效时不读取 SMTP 配置也不发信。
+	if err := ValidateRecipientEmail(to); err != nil {
+		return err
+	}
 	config, err := s.GetSMTPConfig(ctx)
 	if err != nil {
 		return err
@@ -326,6 +330,11 @@ func (s *EmailService) GenerateVerifyCode() (string, error) {
 
 // SendVerifyCode 发送验证码邮件
 func (s *EmailService) SendVerifyCode(ctx context.Context, email, siteName string, locale ...string) error {
+	// JIJI: 邮箱无效时在写入验证码缓存与发信前直接拦截。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return err
+	}
+
 	// 检查是否在冷却期内
 	existing, err := s.cache.GetVerificationCode(ctx, email)
 	if err == nil && existing != nil {
@@ -503,6 +512,11 @@ func (s *EmailService) GeneratePasswordResetToken() (string, error) {
 
 // SendPasswordResetEmail sends a password reset email with a reset link
 func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteName, resetURL string, locale ...string) error {
+	// JIJI: 邮箱无效时在写入重置 Token 缓存与发信前直接拦截。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return err
+	}
+
 	// Only the SHA-256 hash of the token is stored, so an existing token cannot be
 	// re-sent; always issue a fresh token (the email cooldown bounds resend frequency).
 	token, err := s.GeneratePasswordResetToken()
@@ -555,6 +569,11 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, siteNa
 // SendPasswordResetEmailWithCooldown sends password reset email with cooldown check (called by queue worker)
 // This method wraps SendPasswordResetEmail with email cooldown to prevent email bombing
 func (s *EmailService) SendPasswordResetEmailWithCooldown(ctx context.Context, email, siteName, resetURL string, locale ...string) error {
+	// JIJI: 邮箱无效时不触发冷却校验与发信。
+	if err := ValidateRecipientEmail(email); err != nil {
+		return err
+	}
+
 	// Check email cooldown to prevent email bombing
 	if s.cache.IsPasswordResetEmailInCooldown(ctx, email) {
 		slog.Info("password reset email skipped due to cooldown", "email", email)

@@ -716,6 +716,11 @@ func (s *OpsAlertEvaluatorService) maybeSendAlertEmail(ctx context.Context, runt
 		if addr == "" {
 			continue
 		}
+		// JIJI: 跳过无效收件人，避免消耗告警邮件限流配额与误标已发送。
+		if !IsValidRecipientEmail(addr) {
+			logger.LegacyPrintf("service.ops_alert", "[OpsAlert] Skipping alert email for invalid recipient hash=%s event_id=%d", notificationEmailHash(addr), event.ID)
+			continue
+		}
 		if !s.emailLimiter.Allow(time.Now().UTC()) {
 			continue
 		}

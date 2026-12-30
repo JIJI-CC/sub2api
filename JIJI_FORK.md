@@ -39,6 +39,12 @@
      - 后端新增：`backend/internal/repository/jiji_cap_captcha_verifier.go`、`backend/internal/service/jiji_cap_captcha_service.go`（及对应单测）
      - 前端新增：`frontend/src/jiji/CapCaptchaWidget.vue`（及对应单测 `frontend/src/jiji/__tests__/CapCaptchaWidget.spec.ts`）
      - 官方文件接入点（关键入口标 `// JIJI:`）：设置/认证/Wire/CSP（`domain_constants.go`、`setting_*.go`、`settings_view.go`、`auth_service.go`、`handler/setting_handler.go`、`handler/admin/setting_handler*.go`、`dto/settings.go`、`security_headers.go`、`router.go`、`wire*.go`）及前端（`CaptchaChallenge.vue`、`SettingsView.vue`、5 个认证视图、类型/Store/i18n）
+6. **发信前收件人邮箱有效性前置校验**（纯本地校验，零数据库改动）
+   - 发信、入队及写入验证码/重置 Token/通知去重缓存前统一执行收件人地址严格校验：校验 RFC 5322 解析、无换行符（防 Header 注入）、RFC 5321 长度上限（总长 ≤ 254、本地部分 ≤ 64、域名 ≤ 253、单级标签 ≤ 63）、合法点号与域名标签、至少两级域名与合法 TLD（字母或 Punycode），并拦截平台 OAuth 合成域名（`@linuxdo/oidc/wechat/dingtalk-connect.invalid`）与不可投递保留后缀（`.invalid`、`.localhost`、`.local`、`.localdomain`、`.internal`、`.test`、`home.arpa`）。
+   - 分层处理：用户主动触发（注册/绑定/OAuth/TOTP/通知邮箱验证码、管理员测试发信）返回 400 `INVALID_EMAIL`（找回密码保持防枚举静默跳过）；后台自动通知（支付成功、订阅到期提醒、余额/配额告警、风控通知、运维告警/定时报表）静默跳过并记日志，不连 SMTP、不误标 `email_sent=true`、不消耗告警限流配额。
+   - 改动位置：
+     - 后端新增：`backend/internal/service/jiji_email_validation.go`、`backend/internal/service/jiji_email_validation_test.go`
+     - 官方文件接入点（均标 `// JIJI:`）：`email_message.go`、`email_service.go`、`email_queue_service.go`、`notification_email_service.go`、`auth_service.go`、`auth_oauth_email_flow.go`、`auth_email_binding.go`、`totp_service.go`、`user_service.go`、`payment_fulfillment.go`、`subscription_expiry_service.go`、`balance_notify_service.go`、`content_moderation.go`、`ops_alert_evaluator_service.go`、`ops_scheduled_report_service.go`
 
 ## 分支与 tag
 

@@ -349,6 +349,23 @@ func (s *BalanceNotifyService) collectBalanceNotifyRecipients(user *User) []stri
 	return filterVerifiedEmails(user.BalanceNotifyExtraEmails)
 }
 
+// JIJI: 余额与配额告警发送前过滤掉无效/合成邮箱。
+func filterDeliverableRecipientEmails(recipients []string, event string) []string {
+	if len(recipients) == 0 {
+		return nil
+	}
+	valid := make([]string, 0, len(recipients))
+	for _, to := range recipients {
+		// JIJI: 跳过无效/合成邮箱，避免触发 SMTP 失败。
+		if !IsValidRecipientEmail(to) {
+			slog.Info("skipping notification email: invalid recipient email", "event", event, "recipient_hash", notificationEmailHash(to))
+			continue
+		}
+		valid = append(valid, to)
+	}
+	return valid
+}
+
 // sendEmails sends an email to all recipients with shared timeout and error logging.
 func (s *BalanceNotifyService) sendEmails(parent context.Context, recipients []string, subject, body string, logAttrs ...any) {
 	if len(recipients) == 0 {
@@ -358,6 +375,11 @@ func (s *BalanceNotifyService) sendEmails(parent context.Context, recipients []s
 	for _, to := range recipients {
 		if parent.Err() != nil {
 			return
+		}
+		// JIJI: 跳过无效/合成邮箱，避免触发 SMTP 失败。
+		if !IsValidRecipientEmail(to) {
+			slog.Info("skipping notification email: invalid recipient email", "recipient_hash", notificationEmailHash(to), "subject", subject)
+			continue
 		}
 		ctx, cancel := context.WithTimeout(parent, emailSendTimeout)
 		if err := s.emailService.SendEmail(ctx, to, subject, body); err != nil {
@@ -372,6 +394,11 @@ func (s *BalanceNotifyService) sendEmails(parent context.Context, recipients []s
 
 // sendBalanceLowEmails sends balance low notification to all recipients.
 func (s *BalanceNotifyService) sendBalanceLowEmails(parent context.Context, recipients []string, userID int64, userName, userEmail string, balance, threshold float64, siteName, rechargeURL, deductionKey string) {
+	validRecipients := filterDeliverableRecipientEmails(recipients, NotificationEmailEventBalanceLow)
+	if len(validRecipients) == 0 {
+		return
+	}
+	recipients = validRecipients
 	displayName := userName
 	if displayName == "" {
 		displayName = userEmail
@@ -419,6 +446,10 @@ func (s *BalanceNotifyService) sendBalanceLowEmails(parent context.Context, reci
 
 // sendQuotaAlertEmails sends quota alert notification to admin emails.
 func (s *BalanceNotifyService) sendQuotaAlertEmails(parent context.Context, adminEmails []string, accountID int64, accountName, platform string, dim quotaDim, used float64, siteName string) {
+	adminEmails = filterDeliverableRecipientEmails(adminEmails, NotificationEmailEventAccountQuotaAlert)
+	if len(adminEmails) == 0 {
+		return
+	}
 	dimLabel := quotaDimLabels[dim.name]
 	if dimLabel == "" {
 		dimLabel = dim.name

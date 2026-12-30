@@ -192,6 +192,11 @@ func (s *SubscriptionExpiryService) sendExpiryReminderIfDue(ctx context.Context,
 	if sub == nil || sub.User == nil || sub.Group == nil || sub.User.Email == "" {
 		return
 	}
+	// JIJI: 订阅到期提醒遇到无效/合成邮箱时静默跳过。
+	if !IsValidRecipientEmail(sub.User.Email) {
+		log.Printf("[SubscriptionExpiry] Skip expiry reminder for invalid recipient email: subscription=%d user=%d recipient_hash=%s", sub.ID, sub.UserID, notificationEmailHash(sub.User.Email))
+		return
+	}
 	daysRemaining := sub.DaysRemaining()
 	if daysRemaining != 7 && daysRemaining != 3 && daysRemaining != 1 {
 		return

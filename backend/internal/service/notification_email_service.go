@@ -381,6 +381,10 @@ func (s *NotificationEmailService) Send(ctx context.Context, input NotificationE
 	if recipient == "" {
 		return nil
 	}
+	// JIJI: 邮箱无效时直接返回校验错误（不查配置、不写去重键、不降级回旧模板）。
+	if err := ValidateRecipientEmail(recipient); err != nil {
+		return err
+	}
 	if info.Optional {
 		unsubscribed, err := s.IsUnsubscribed(ctx, recipient, normalizedEvent)
 		if err != nil {

@@ -28,7 +28,8 @@ func buildSMTPMessage(config *SMTPConfig, to, subject, body string) (smtpMessage
 	if err != nil {
 		return smtpMessage{}, err
 	}
-	recipientAddress, err := parseSMTPAddress(to, "recipient")
+	// JIJI: 发信前严格校验收件人邮箱格式并拦截合成/保留域名。
+	recipientAddress, err := parseRecipientSMTPAddress(to)
 	if err != nil {
 		return smtpMessage{}, err
 	}
