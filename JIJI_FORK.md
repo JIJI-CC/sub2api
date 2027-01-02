@@ -1,6 +1,6 @@
 # JIJI 二开维护规范
 
-本仓库 fork 自 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api)，在上游**正式生产发布 Tag**（当前为 `v0.2.34`）之上做前后端逻辑二开，不新增数据库迁移。
+本仓库 fork 自 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api)，在上游**正式生产发布 Tag**（当前为 `v0.2.35`）之上做前后端逻辑二开，不新增数据库迁移。
 
 ## 当前二开特性
 
@@ -51,7 +51,7 @@
 | 名称 | 含义 |
 | --- | --- |
 | `main` | 上游 `main` 的镜像，只做快进同步，**不提交任何二开代码** |
-| `jiji/main` | 二开主线，基于上游最新生产 Tag（当前 `v0.2.34`），所有二开改动最终合到这里 |
+| `jiji/main` | 二开主线，基于上游最新生产 Tag（当前 `v0.2.35`），所有二开改动最终合到这里 |
 | `jiji/feat-xxx` / `jiji/fix-xxx` | 功能/修复分支，从 `jiji/main` 拉出，完成后合回 |
 | `upstream/vX.Y.Z` | 上游 tag（本地命名空间，只读，不推送到 origin） |
 | `vX.Y.Z-jiji.N` | 我们的发布 tag（如 `v0.2.32-jiji.1`），`X.Y.Z` 为所基于的上游生产版本，`N` 为该版本上的第 N 次二开发布 |
